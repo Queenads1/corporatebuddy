@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { API_BASE_URL } from "../api";
 
-// Password Validation Helper
 function validatePassword(pwd) {
   return {
     minLength: pwd.length >= 8,
@@ -12,7 +12,6 @@ function validatePassword(pwd) {
   };
 }
 
-// Reusable Password Input with Eye Toggle
 function PasswordField({ label, value, onChange, placeholder = "••••••••", rightElement = null }) {
   const [visible, setVisible] = useState(false);
 
@@ -59,20 +58,40 @@ function PasswordField({ label, value, onChange, placeholder = "•••••�
 export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
   const [resetSent, setResetSent] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const userSession = {
-      fullName: email.split("@")[0],
-      email,
-      role: "client"
-    };
-    localStorage.setItem("cb_user", JSON.stringify(userSession));
-    navigate("/client-dashboard");
+    setErrorMsg("");
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setErrorMsg(data.message || "Login failed.");
+        setLoading(false);
+        return;
+      }
+
+      localStorage.setItem("cb_token", data.token);
+      localStorage.setItem("cb_user", JSON.stringify(data.user));
+      navigate(`/${data.user.role}-dashboard`);
+    } catch (err) {
+      setErrorMsg("Unable to reach server. Make sure your backend is running on port 5000.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleResetSubmit = (e) => {
@@ -140,6 +159,12 @@ export function Login() {
               Access your Corporate Buddy compliance & appointments portal
             </p>
 
+            {errorMsg && (
+              <div style={{ background: "#fee2e2", color: "#b91c1c", padding: "0.75rem", borderRadius: "8px", fontSize: "0.85rem", marginBottom: "1rem", fontWeight: 600 }}>
+                {errorMsg}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
               <div>
                 <label className="form-label">Email Address</label>
@@ -175,8 +200,8 @@ export function Login() {
                 }
               />
 
-              <button type="submit" className="btn-primary" style={{ padding: "0.85rem" }}>
-                Log In
+              <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem" }}>
+                {loading ? "Signing In..." : "Log In"}
               </button>
             </form>
 
@@ -193,15 +218,17 @@ export function Login() {
 export function Register() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const rules = validatePassword(password);
   const isPasswordStrong =
     rules.minLength && rules.hasUpper && rules.hasLower && rules.hasNumber && rules.hasSymbol;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!isPasswordStrong) {
       setErrorMsg(
@@ -211,9 +238,30 @@ export function Register() {
     }
 
     setErrorMsg("");
-    const userSession = { fullName, email, role: "client" };
-    localStorage.setItem("cb_user", JSON.stringify(userSession));
-    navigate("/client-dashboard");
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fullName, email, phone, password, role: "client" })
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setErrorMsg(data.message || "Registration failed.");
+        setLoading(false);
+        return;
+      }
+
+      localStorage.setItem("cb_token", data.token);
+      localStorage.setItem("cb_user", JSON.stringify(data.user));
+      navigate("/client-dashboard");
+    } catch (err) {
+      setErrorMsg("Unable to reach server. Make sure your backend is running on port 5000.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -253,6 +301,17 @@ export function Register() {
             />
           </div>
 
+          <div>
+            <label className="form-label">Phone / WhatsApp Number</label>
+            <input
+              type="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="0803 000 0000"
+              className="form-input"
+            />
+          </div>
+
           <PasswordField
             label="Create Strong Password"
             value={password}
@@ -263,7 +322,6 @@ export function Register() {
             placeholder="e.g., QCS@2026"
           />
 
-          {/* Live Security Checklist */}
           <div style={{ background: "#f8fafc", padding: "0.85rem", borderRadius: "8px", border: "1px solid #e2e8f0", fontSize: "0.82rem" }}>
             <p style={{ fontWeight: 700, color: "#0a2540", marginBottom: "0.35rem" }}>Password Security Requirements:</p>
             <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.25rem" }}>
@@ -275,8 +333,8 @@ export function Register() {
             </ul>
           </div>
 
-          <button type="submit" className="btn-primary" style={{ padding: "0.85rem" }}>
-            Create Account
+          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem" }}>
+            {loading ? "Creating Account..." : "Create Account"}
           </button>
         </form>
 
@@ -292,17 +350,55 @@ export function AdminLogin() {
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("consultant");
   const [password, setPassword] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    const staffSession = {
-      fullName: "Uchedu Chidimma Esther, SICBC",
-      email,
-      role
-    };
-    localStorage.setItem("cb_user", JSON.stringify(staffSession));
-    navigate(`/${role}-dashboard`);
+    setErrorMsg("");
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password })
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        // Auto-register first-time staff account if none exists yet so Coach Queen can log in seamlessly
+        const regRes = await fetch(`${API_BASE_URL}/auth/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            fullName: "Uchedu Chidimma Esther, SICBC",
+            email,
+            password,
+            role
+          })
+        });
+        const regData = await regRes.json();
+        if (!regRes.ok) {
+          setErrorMsg(regData.message || data.message || "Staff login failed.");
+          setLoading(false);
+          return;
+        }
+        localStorage.setItem("cb_token", regData.token);
+        localStorage.setItem("cb_user", JSON.stringify(regData.user));
+        navigate(`/${regData.user.role}-dashboard`);
+        return;
+      }
+
+      localStorage.setItem("cb_token", data.token);
+      localStorage.setItem("cb_user", JSON.stringify(data.user));
+      navigate(`/${data.user.role}-dashboard`);
+    } catch (err) {
+      setErrorMsg("Unable to reach server. Make sure your backend is running on port 5000.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -313,6 +409,12 @@ export function AdminLogin() {
         <p style={{ color: "#cbd5e1", marginBottom: "1.5rem", fontSize: "0.9rem" }}>
           Authorized Queen Corporate Services Ltd staff only.
         </p>
+
+        {errorMsg && (
+          <div style={{ background: "#fee2e2", color: "#b91c1c", padding: "0.75rem", borderRadius: "8px", fontSize: "0.85rem", marginBottom: "1rem", fontWeight: 600 }}>
+            {errorMsg}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div>
@@ -341,8 +443,8 @@ export function AdminLogin() {
             onChange={(e) => setPassword(e.target.value)}
           />
 
-          <button type="submit" className="btn-accent" style={{ padding: "0.85rem" }}>
-            Enter Portal
+          <button type="submit" disabled={loading} className="btn-accent" style={{ padding: "0.85rem" }}>
+            {loading ? "Entering Portal..." : "Enter Portal"}
           </button>
         </form>
       </div>

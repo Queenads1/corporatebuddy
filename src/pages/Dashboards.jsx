@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   mockServices,
@@ -6,15 +6,25 @@ import {
   sampleServiceRequests,
   sampleDocuments
 } from "../data/mockServices";
+import { API_BASE_URL, getAuthHeaders } from "../api";
+
+function getBadgeStyle(status) {
+  if (!status) return { bgColor: "#f1f5f9", badgeColor: "#475569" };
+  if (status.startsWith("Green")) return { bgColor: "#dcfce7", badgeColor: "#15803d" };
+  if (status.startsWith("Yellow")) return { bgColor: "#fef9c3", badgeColor: "#a16207" };
+  if (status.startsWith("Red")) return { bgColor: "#fee2e2", badgeColor: "#b91c1c" };
+  return { bgColor: "#f1f5f9", badgeColor: "#475569" };
+}
 
 export function ClientDashboard() {
   const savedUser = JSON.parse(localStorage.getItem("cb_user") || "{}");
   const [activeTab, setActiveTab] = useState("compliance");
 
-  // Bookings State
-  const [bookings, setBookings] = useState(() =>
-    JSON.parse(localStorage.getItem("cb_bookings") || "[]")
-  );
+  // Live MySQL Compliance Records (with fallback to sampleComplianceRecords if empty)
+  const [complianceRecords, setComplianceRecords] = useState(sampleComplianceRecords);
+
+  // Live MySQL Bookings State
+  const [bookings, setBookings] = useState([]);
 
   // Service Requests State
   const [requests, setRequests] = useState(sampleServiceRequests);
@@ -26,6 +36,46 @@ export function ClientDashboard() {
   const [docName, setDocName] = useState("");
   const [docCategory, setDocCategory] = useState("CAC Incorporation");
   const [docExpiry, setDocExpiry] = useState("");
+
+  useEffect(() => {
+    async function loadLivePortalData() {
+      try {
+        const [compRes, bookRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/compliance`, { headers: getAuthHeaders() }),
+          fetch(`${API_BASE_URL}/consultations`, { headers: getAuthHeaders() })
+        ]);
+
+        if (compRes.ok) {
+          const compData = await compRes.json();
+          if (compData.length > 0) {
+            setComplianceRecords(
+              compData.map((row) => {
+                const colors = getBadgeStyle(row.status);
+                return {
+                  id: row.id,
+                  obligation: row.obligation,
+                  dueDate: row.due_date,
+                  status: row.status,
+                  verification: row.verification_state,
+                  note: row.note,
+                  bgColor: colors.bgColor,
+                  badgeColor: colors.badgeColor
+                };
+              })
+            );
+          }
+        }
+
+        if (bookRes.ok) {
+          const bookData = await bookRes.json();
+          setBookings(bookData);
+        }
+      } catch (err) {
+        console.error("Failed to load live MySQL portal data:", err);
+      }
+    }
+    loadLivePortalData();
+  }, []);
 
   const handleSubmitServiceRequest = (e) => {
     e.preventDefault();
@@ -66,7 +116,7 @@ export function ClientDashboard() {
           <span className="badge">CLIENT COMPLIANCE & OPERATIONS PORTAL</span>
           <h1 style={{ marginTop: "0.35rem" }}>Welcome, {savedUser.fullName || "Business Owner"}</h1>
           <p style={{ color: "#64748b", fontSize: "0.92rem" }}>
-            Sample Capstone Dashboard • Entity: <strong>Cheta Innovations Limited (RC 7184920)</strong>
+            Live Portal • Entity: <strong>{savedUser.fullName ? `${savedUser.fullName}'s Enterprise` : "Cheta Innovations Limited (RC 7184920)"}</strong>
           </p>
         </div>
         <Link to="/book" className="btn-accent">+ Book QCS Consultation</Link>
@@ -88,7 +138,7 @@ export function ClientDashboard() {
         </button>
       </div>
 
-      {/* TAB 1: TRAFFIC-LIGHT COMPLIANCE OVERVIEW (Blueprint Section 5) */}
+      {/* TAB 1: TRAFFIC-LIGHT COMPLIANCE OVERVIEW */}
       {activeTab === "compliance" && (
         <section>
           <div className="form-card" style={{ marginBottom: "1.5rem" }}>
@@ -98,7 +148,7 @@ export function ClientDashboard() {
             </p>
 
             <div className="service-grid">
-              {sampleComplianceRecords.map((rec) => (
+              {complianceRecords.map((rec) => (
                 <div key={rec.id} style={{ border: "1px solid #e2e8f0", borderRadius: "12px", padding: "1.25rem", background: "#fff" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.6rem", flexWrap: "wrap" }}>
                     <span
@@ -128,7 +178,7 @@ export function ClientDashboard() {
         </section>
       )}
 
-      {/* TAB 2: SERVICE REQUEST TRACKING (Blueprint Section 7) */}
+      {/* TAB 2: SERVICE REQUEST TRACKING */}
       {activeTab === "requests" && (
         <section>
           <div className="form-card" style={{ marginBottom: "2rem" }}>
@@ -174,7 +224,7 @@ export function ClientDashboard() {
         </section>
       )}
 
-      {/* TAB 3: SECURE DOCUMENT VAULT (Blueprint Section 6) */}
+      {/* TAB 3: SECURE DOCUMENT VAULT */}
       {activeTab === "vault" && (
         <section>
           <div className="form-card" style={{ marginBottom: "2rem" }}>
@@ -224,7 +274,7 @@ export function ClientDashboard() {
         </section>
       )}
 
-      {/* TAB 4: BOOKED CONSULTATIONS */}
+      {/* TAB 4: BOOKED CONSULTATIONS (LIVE FROM MYSQL) */}
       {activeTab === "appointments" && (
         <section>
           {bookings.length === 0 ? (
@@ -239,28 +289,17 @@ export function ClientDashboard() {
             <div className="service-grid">
               {bookings.map((b) => (
                 <div key={b.id} className="form-card">
-                  <span className="badge">{b.reference} • {b.status}</span>
+                  <span className="badge">{b.booking_reference} • {b.status}</span>
                   <h3>{b.category}</h3>
                   <p style={{ fontSize: "0.88rem", color: "#475569", marginTop: "0.4rem" }}>
-                    <strong>Consultant:</strong> {b.consultantName}
+                    <strong>Consultant:</strong> Uchedu Chidimma Esther, SICBC
                   </p>
                   <p style={{ fontSize: "0.88rem", color: "#475569" }}>
-                    <strong>Schedule:</strong> {b.date} at {b.time} ({b.duration})
+                    <strong>Schedule:</strong> {b.slot_date} at {b.slot_time}
                   </p>
                   <p style={{ fontSize: "0.88rem", color: "#475569" }}>
-                    <strong>Format:</strong> {b.meetingFormat}
+                    <strong>Format:</strong> {b.meeting_format}
                   </p>
-                  <button
-                    onClick={() => {
-                      const updated = bookings.filter((item) => item.id !== b.id);
-                      setBookings(updated);
-                      localStorage.setItem("cb_bookings", JSON.stringify(updated));
-                    }}
-                    className="btn-outline"
-                    style={{ marginTop: "1rem" }}
-                  >
-                    Cancel Appointment
-                  </button>
                 </div>
               ))}
             </div>
@@ -272,14 +311,56 @@ export function ClientDashboard() {
 }
 
 export function ConsultantDashboard() {
-  const bookings = JSON.parse(localStorage.getItem("cb_bookings") || "[]");
+  const [bookings, setBookings] = useState([]);
+  const [complianceList, setComplianceList] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
+
+  const loadStaffData = async () => {
+    try {
+      const [bookRes, compRes, inqRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/consultations`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/compliance`, { headers: getAuthHeaders() }),
+        fetch(`${API_BASE_URL}/inquiries`, { headers: getAuthHeaders() })
+      ]);
+      if (bookRes.ok) setBookings(await bookRes.json());
+      if (compRes.ok) setComplianceList(await compRes.json());
+      if (inqRes.ok) setInquiries(await inqRes.json());
+    } catch (err) {
+      console.error("Failed to fetch staff data:", err);
+    }
+  };
+
+  useEffect(() => {
+    loadStaffData();
+  }, []);
+
+  const handleVerifyStatus = async (id, newStatus, noteText) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/compliance/${id}`, {
+        method: "PATCH",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          status: newStatus,
+          verificationState: "Verified by QCS",
+          note: noteText
+        })
+      });
+      if (res.ok) {
+        alert("Client compliance status updated in MySQL!");
+        loadStaffData();
+      }
+    } catch (err) {
+      alert("Error updating status.");
+    }
+  };
 
   return (
     <main className="container" style={{ padding: "2.5rem 1.25rem", minHeight: "75vh" }}>
       <span className="badge">QCS CONSULTANT DESK • UCHEDU CHIDIMMA ESTHER, SICBC</span>
       <h1 style={{ marginTop: "0.35rem", marginBottom: "1.5rem" }}>Assigned Consultations & Active Filings</h1>
 
-      <div className="service-grid">
+      <h2 style={{ marginBottom: "1rem" }}>Booked Consultations ({bookings.length})</h2>
+      <div className="service-grid" style={{ marginBottom: "2.5rem" }}>
         {bookings.length === 0 ? (
           <div className="form-card">
             <p>No new client bookings yet. Bookings made on the website will appear here automatically.</p>
@@ -287,40 +368,222 @@ export function ConsultantDashboard() {
         ) : (
           bookings.map((b) => (
             <div key={b.id} className="form-card">
-              <span className="badge">{b.reference} • {b.date} ({b.time})</span>
+              <span className="badge">{b.booking_reference} • {b.slot_date} ({b.slot_time})</span>
               <h3>{b.category}</h3>
-              <p style={{ fontSize: "0.9rem", color: "#475569" }}>Client: {b.clientName} ({b.clientPhone})</p>
-              <p style={{ fontSize: "0.9rem", color: "#475569" }}>Format: {b.meetingFormat}</p>
+              <p style={{ fontSize: "0.9rem", color: "#475569" }}>Client: {b.client_name} ({b.client_phone})</p>
+              <p style={{ fontSize: "0.9rem", color: "#475569" }}>Format: {b.meeting_format}</p>
             </div>
           ))
         )}
       </div>
+
+      <h2 style={{ marginBottom: "1rem" }}>Client Compliance Verification Queue ({complianceList.length})</h2>
+      <div className="service-grid" style={{ marginBottom: "2.5rem" }}>
+        {complianceList.map((rec) => {
+          const colors = getBadgeStyle(rec.status);
+          return (
+            <div key={rec.id} className="form-card">
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.4rem", marginBottom: "0.5rem" }}>
+                <span style={{ background: colors.bgColor, color: colors.badgeColor, fontWeight: 700, fontSize: "0.78rem", padding: "0.28rem 0.7rem", borderRadius: "20px" }}>
+                  {rec.status}
+                </span>
+                <small style={{ color: "#64748b", fontWeight: 600 }}>{rec.verification_state}</small>
+              </div>
+              <h3>{rec.obligation}</h3>
+              <p style={{ fontSize: "0.88rem", color: "#475569", margin: "0.35rem 0 0.85rem" }}>
+                Client: <strong>{rec.client_name}</strong> ({rec.client_email})
+              </p>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button className="btn-primary" style={{ padding: "0.45rem 0.8rem", fontSize: "0.8rem" }} onClick={() => handleVerifyStatus(rec.id, "Green - Current", "Verified current by QCS Consultant.")}>
+                  Verify Green
+                </button>
+                <button className="btn-outline" style={{ padding: "0.45rem 0.8rem", fontSize: "0.8rem" }} onClick={() => handleVerifyStatus(rec.id, "Yellow - Review due", "Renewal approaching — client notified.")}>
+                  Set Yellow
+                </button>
+                <button className="btn-outline" style={{ padding: "0.45rem 0.8rem", fontSize: "0.8rem", borderColor: "#dc2626", color: "#b91c1c" }} onClick={() => handleVerifyStatus(rec.id, "Red - Attention required", "Urgent filing required.")}>
+                  Set Red
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {inquiries.length > 0 && (
+        <>
+          <h2 style={{ marginBottom: "1rem" }}>Website & Support Inquiries ({inquiries.length})</h2>
+          <div className="service-grid">
+            {inquiries.map((inq) => (
+              <div key={inq.id} className="form-card">
+                <span className="badge">{inq.inquiry_type.toUpperCase()}</span>
+                <h3 style={{ marginTop: "0.4rem" }}>{inq.subject}</h3>
+                <p style={{ fontSize: "0.85rem", color: "#64748b" }}>From: {inq.full_name} ({inq.email})</p>
+                <p style={{ fontSize: "0.9rem", marginTop: "0.4rem" }}>{inq.message}</p>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
     </main>
   );
 }
 
 export function AdminDashboard() {
-  const bookings = JSON.parse(localStorage.getItem("cb_bookings") || "[]");
+  const [activeTab, setActiveTab] = useState("users");
+  const [users, setUsers] = useState([]);
+  const [bookings, setBookings] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [complianceList, setComplianceList] = useState([]);
+  const [inquiries, setInquiries] = useState([]);
+
+  useEffect(() => {
+    async function loadExecutiveOverview() {
+      try {
+        const [usersRes, bookRes, reqRes, compRes, inqRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/admin/users`, { headers: getAuthHeaders() }),
+          fetch(`${API_BASE_URL}/consultations`, { headers: getAuthHeaders() }),
+          fetch(`${API_BASE_URL}/service-requests`, { headers: getAuthHeaders() }),
+          fetch(`${API_BASE_URL}/compliance`, { headers: getAuthHeaders() }),
+          fetch(`${API_BASE_URL}/inquiries`, { headers: getAuthHeaders() })
+        ]);
+
+        if (usersRes.ok) setUsers(await usersRes.json());
+        if (bookRes.ok) setBookings(await bookRes.json());
+        if (reqRes.ok) setRequests(await reqRes.json());
+        if (compRes.ok) setComplianceList(await compRes.json());
+        if (inqRes.ok) setInquiries(await inqRes.json());
+      } catch (err) {
+        console.error("Failed to load executive overview:", err);
+      }
+    }
+    loadExecutiveOverview();
+  }, []);
 
   return (
     <main className="container" style={{ padding: "2.5rem 1.25rem", minHeight: "75vh" }}>
-      <span className="badge">QCS EXECUTIVE ADMINISTRATION</span>
-      <h1 style={{ marginTop: "0.35rem", marginBottom: "1.5rem" }}>Queen Corporate Services Ltd Operations</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
+        <div>
+          <span className="badge">QCS EXECUTIVE COMMAND CENTER</span>
+          <h1 style={{ marginTop: "0.35rem" }}>Queen Corporate Services Ltd Oversight</h1>
+          <p style={{ color: "#64748b", fontSize: "0.92rem" }}>
+            Real-time firm-wide monitoring across clients, consultations, compliance filings, and support inquiries.
+          </p>
+        </div>
+        <Link to="/consultant-dashboard" className="btn-primary">
+          Open Consultant Action Desk →
+        </Link>
+      </div>
 
-      <div className="stats-grid">
+      {/* Live Executive KPI Cards */}
+      <div className="stats-grid" style={{ marginBottom: "2rem" }}>
         <div className="stat-card">
-          <h2>{mockServices.length}</h2>
-          <p>Lifecycle Service Categories</p>
+          <h2>{users.length}</h2>
+          <p>Registered Portal Accounts</p>
         </div>
         <div className="stat-card">
           <h2>{bookings.length}</h2>
-          <p>Upcoming Consultations</p>
+          <p>Total Consultations Booked</p>
         </div>
         <div className="stat-card">
-          <h2>2,000+</h2>
-          <p>Registered Entities Managed</p>
+          <h2>{requests.length}</h2>
+          <p>Client Service Requests</p>
+        </div>
+        <div className="stat-card">
+          <h2>{inquiries.length}</h2>
+          <p>Contact & Support Messages</p>
         </div>
       </div>
+
+      {/* Executive Oversight Tabs */}
+      <div className="dash-tabs">
+        <button className={activeTab === "users" ? "dash-tab-btn active" : "dash-tab-btn"} onClick={() => setActiveTab("users")}>
+          1. Registered Users ({users.length})
+        </button>
+        <button className={activeTab === "bookings" ? "dash-tab-btn active" : "dash-tab-btn"} onClick={() => setActiveTab("bookings")}>
+          2. All Consultations ({bookings.length})
+        </button>
+        <button className={activeTab === "operations" ? "dash-tab-btn active" : "dash-tab-btn"} onClick={() => setActiveTab("operations")}>
+          3. Filings & Compliance ({requests.length + complianceList.length})
+        </button>
+        <button className={activeTab === "inquiries" ? "dash-tab-btn active" : "dash-tab-btn"} onClick={() => setActiveTab("inquiries")}>
+          4. Support & Contact Inbox ({inquiries.length})
+        </button>
+      </div>
+
+      {/* TAB 1: ALL REGISTERED USERS */}
+      {activeTab === "users" && (
+        <section className="service-grid">
+          {users.map((u) => (
+            <div key={u.id} className="form-card">
+              <span className="badge">{u.role.toUpperCase()}</span>
+              <h3 style={{ marginTop: "0.4rem" }}>{u.full_name}</h3>
+              <p style={{ fontSize: "0.88rem", color: "#475569" }}>Email: {u.email}</p>
+              <p style={{ fontSize: "0.88rem", color: "#475569" }}>Phone: {u.phone || "Not provided"}</p>
+              <p style={{ fontSize: "0.8rem", color: "#64748b", marginTop: "0.35rem" }}>
+                Joined: {u.created_at ? u.created_at.slice(0, 10) : "Recent"}
+              </p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* TAB 2: ALL CONSULTATIONS */}
+      {activeTab === "bookings" && (
+        <section className="service-grid">
+          {bookings.length === 0 ? (
+            <div className="form-card"><p>No consultations booked yet.</p></div>
+          ) : (
+            bookings.map((b) => (
+              <div key={b.id} className="form-card">
+                <span className="badge">{b.booking_reference} • {b.status}</span>
+                <h3 style={{ marginTop: "0.4rem" }}>{b.category}</h3>
+                <p style={{ fontSize: "0.88rem", color: "#475569" }}>Client: {b.client_name} ({b.client_phone})</p>
+                <p style={{ fontSize: "0.88rem", color: "#475569" }}>Schedule: {b.slot_date} at {b.slot_time}</p>
+              </div>
+            ))
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: SERVICE REQUESTS & COMPLIANCE MONITOR */}
+      {activeTab === "operations" && (
+        <section className="service-grid">
+          {requests.map((req) => (
+            <div key={`req-${req.id}`} className="form-card">
+              <span className="badge">SERVICE REQUEST • {req.status}</span>
+              <h3 style={{ marginTop: "0.4rem" }}>{req.service_title}</h3>
+              <p style={{ fontSize: "0.88rem", color: "#475569" }}>Client: {req.client_name}</p>
+              <p style={{ fontSize: "0.85rem", color: "#334155", marginTop: "0.3rem" }}>{req.latest_update}</p>
+            </div>
+          ))}
+          {complianceList.map((rec) => (
+            <div key={`comp-${rec.id}`} className="form-card">
+              <span className="badge">{rec.status}</span>
+              <h3 style={{ marginTop: "0.4rem" }}>{rec.obligation}</h3>
+              <p style={{ fontSize: "0.88rem", color: "#475569" }}>Client: {rec.client_name}</p>
+              <p style={{ fontSize: "0.85rem", color: "#64748b" }}>{rec.verification_state}</p>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* TAB 4: SUPPORT & CONTACT INBOX */}
+      {activeTab === "inquiries" && (
+        <section className="service-grid">
+          {inquiries.length === 0 ? (
+            <div className="form-card"><p>No contact or support inquiries yet.</p></div>
+          ) : (
+            inquiries.map((inq) => (
+              <div key={inq.id} className="form-card">
+                <span className="badge">{inq.inquiry_type.toUpperCase()}</span>
+                <h3 style={{ marginTop: "0.4rem" }}>{inq.subject}</h3>
+                <p style={{ fontSize: "0.85rem", color: "#64748b" }}>From: {inq.full_name} ({inq.email})</p>
+                <p style={{ fontSize: "0.9rem", marginTop: "0.4rem" }}>{inq.message}</p>
+              </div>
+            ))
+          )}
+        </section>
+      )}
     </main>
   );
 }
