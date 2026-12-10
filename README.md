@@ -1,16 +1,43 @@
-# React + Vite
+# CorporateBuddy
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## About the Project
+CorporateBuddy is a web application designed to provide corporate services and solutions through an integrated platform.
 
-Currently, two official plugins are available:
+## Technologies Used
+- Frontend: HTML, CSS, JavaScript (update as applicable)
+- Backend: PHP / Node.js (update as applicable)
+- Database: MySQL
+- Development Environment: XAMPP / Node.js
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Features
+- User registration and authentication
+- User dashboard
+- Administrative dashboard
+- Database management
+- Corporate service management
 
-## React Compiler
+## Installation
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+1. Clone the repository.
+2. Install the required dependencies.
+3. Configure your environment variables.
+4. Create the required MySQL database.
+5. Import the database SQL file.
+6. Start the backend server.
+7. Start the frontend application.
 
-## Expanding the ESLint configuration
+## Environment Configuration
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Create your own `.env` file using the required environment variables.
+
+Never commit passwords, API keys or other sensitive credentials.
+
+## Running the Project
+
+Follow the appropriate frontend and backend startup instructions for your local development environment.
+
+## Developer
+Project: CorporateBuddy
+
+## License
+Specify your project license here.
