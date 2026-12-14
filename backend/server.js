@@ -10,7 +10,7 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Health Check
+// Health Check (prints exact DB host/port Render is using)
 app.get("/api/health", async (req, res) => {
   try {
     const [rows] = await db.query("SELECT 1 + 1 AS solution");
@@ -23,7 +23,9 @@ app.get("/api/health", async (req, res) => {
     res.status(500).json({
       status: "ERROR",
       message: "Database connection failed",
-      error: error.message
+      error: error.message,
+      targetHost: process.env.DB_HOST || "MISSING_DB_HOST",
+      targetPort: process.env.DB_PORT || "MISSING_DB_PORT"
     });
   }
 });
