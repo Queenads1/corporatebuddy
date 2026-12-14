@@ -1,7 +1,14 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:5000/api";
+const isLocalhost =
+  typeof window !== "undefined" &&
+  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_URL ||
+  (isLocalhost ? "http://localhost:5000/api" : "https://corporatebuddy-api.onrender.com/api");
+
 
 // 1. Public Client Login (/login)
 export function Login() {
