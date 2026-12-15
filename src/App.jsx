@@ -6,7 +6,8 @@ import {
   Link,
   useParams,
   useNavigate,
-  useSearchParams
+  useSearchParams,
+  useLocation
 } from "react-router-dom";
 import {
   WHY_PILLARS,
@@ -24,6 +25,34 @@ import {
   STAFF_ROLES
 } from "./data/ashcombeData";
 import { Login, Register, AdminLogin } from "./pages/Auth";
+
+// Verified QCS Advisory Team (Visible on Home, About & Consultation Booking)
+const VERIFIED_ADVISORS = [
+  {
+    id: "adv-uchedu",
+    name: "Uchedu Chidimma Esther, SICBC",
+    role: "Lead Corporate & CAC Compliance Consultant",
+    specialty: "CAC Incorporation, Annual Returns, SCUML & Corporate Governance",
+    experience: "8+ Years Experience",
+    feeLabel: "Free 15-Min Discovery / From ₦15,000"
+  },
+  {
+    id: "adv-nwosu",
+    name: "Barr. Chukwuma Nwosu, LL.M",
+    role: "Senior Tax, IP & Regulatory Advisor",
+    specialty: "FIRS/LIRS Tax Advisory, TCC, Trademark & NGO Trustees",
+    experience: "6+ Years Practice",
+    feeLabel: "From ₦20,000 / Session"
+  },
+  {
+    id: "adv-adeyemi",
+    name: "Tunde Adeyemi, ACA",
+    role: "TaxPro Max & Financial Compliance Specialist",
+    specialty: "VAT Registration, Corporate Tax Filings & Audit Readiness",
+    experience: "7+ Years Experience",
+    feeLabel: "From ₦25,000 / Session"
+  }
+];
 
 // Helper: Get dynamic services (Admin price & status edits override defaults)
 function getDynamicServices() {
@@ -102,6 +131,7 @@ function Navbar() {
           <Link to="/services" className="nav-link">Services</Link>
           <Link to="/how-it-works" className="nav-link">How It Works</Link>
           <Link to="/pricing" className="nav-link">Pricing</Link>
+          <Link to="/consultation" className="nav-link">Consultants</Link>
           <Link to="/about" className="nav-link">About QCS</Link>
           <Link to="/faq" className="nav-link">FAQ</Link>
           <Link to="/contact" className="nav-link">Contact</Link>
@@ -140,6 +170,7 @@ function Navbar() {
           <Link to="/services" className="nav-link" onClick={closeMenu}>Services</Link>
           <Link to="/how-it-works" className="nav-link" onClick={closeMenu}>How It Works</Link>
           <Link to="/pricing" className="nav-link" onClick={closeMenu}>Pricing</Link>
+          <Link to="/consultation" className="nav-link" onClick={closeMenu}>Consultants</Link>
           <Link to="/about" className="nav-link" onClick={closeMenu}>About QCS</Link>
           <Link to="/faq" className="nav-link" onClick={closeMenu}>FAQ</Link>
           <Link to="/contact" className="nav-link" onClick={closeMenu}>Contact</Link>
@@ -233,7 +264,7 @@ function Footer() {
   );
 }
 
-// Reusable Post-Incorporation Hub
+// Reusable Post-Incorporation Hub (Lives on /services)
 function PostIncorporationHub() {
   const [searchQuery, setSearchQuery] = useState("");
   const [activePill, setActivePill] = useState("All");
@@ -323,12 +354,11 @@ function PostIncorporationHub() {
   );
 }
 
-// 1. HOME PAGE
+// 1. STREAMLINED GLOBAL-FIRM HOME PAGE (Concise, Executive & Routed to Dedicated Pages)
 function HomePage() {
-  const activeServices = getDynamicServices().filter((s) => s.active !== false);
-
   return (
     <div>
+      {/* Executive Hero */}
       <section className="hero-section">
         <div className="container">
           <div className="hero-badge">Ashcombe by QCS — Structured for Stability</div>
@@ -336,7 +366,7 @@ function HomePage() {
             Your Business. Our Expertise. Zero Unnecessary Stress.
           </h1>
           <p className="hero-sub">
-            Ashcombe by QCS is the digital corporate services and compliance management platform by Queen Corporate Services Ltd. Register your company, organize statutory records, and stay ahead of regulatory deadlines from one secure dashboard.
+            Ashcombe by QCS is the digital corporate advisory and compliance platform by Queen Corporate Services Ltd. Incorporate your company, book verified consultants, and manage regulatory obligations from one secure workspace.
           </p>
           <div className="hero-cta-group">
             <Link to="/services" className="btn-gold">Explore Services</Link>
@@ -345,14 +375,39 @@ function HomePage() {
         </div>
       </section>
 
+      {/* Credibility Strip */}
+      <section className="section" style={{ paddingBottom: "2rem" }}>
+        <div className="container">
+          <div className="grid-4">
+            <div className="card" style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", fontWeight: 800, color: "#10243A" }}>2,000+</div>
+              <div style={{ fontSize: "0.88rem", color: "#5A687D", fontWeight: 600 }}>Entities Incorporated</div>
+            </div>
+            <div className="card" style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", fontWeight: 800, color: "#10243A" }}>100%</div>
+              <div style={{ fontSize: "0.88rem", color: "#5A687D", fontWeight: 600 }}>Remote Digital Filing</div>
+            </div>
+            <div className="card" style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", fontWeight: 800, color: "#10243A" }}>NDPA</div>
+              <div style={{ fontSize: "0.88rem", color: "#5A687D", fontWeight: 600 }}>Encrypted Document Vault</div>
+            </div>
+            <div className="card" style={{ textAlign: "center" }}>
+              <div style={{ fontSize: "2rem", fontWeight: 800, color: "#10243A" }}>WAT</div>
+              <div style={{ fontSize: "0.88rem", color: "#5A687D", fontWeight: 600 }}>Live Specialist Scheduling</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Why Ashcombe by QCS */}
       <section className="section section-alt">
         <div className="container">
-          <span className="section-kicker">Why Ashcombe by QCS?</span>
+          <span className="section-kicker">Why Ashcombe by QCS</span>
           <h2 className="section-heading">
-            Compliance Shouldn’t Be Scattered Across Chats and Paper Files.
+            Structured Governance Built for Modern Enterprises.
           </h2>
           <p className="section-lead">
-            Running a business in Nigeria comes with complex filings, shifting deadlines, and scattered paperwork. We replace endless follow-up messages and physical office visits with a single digital workspace—connecting you directly with QCS professionals to register, manage, and protect your business remotely.
+            Replace scattered chats and missed statutory deadlines with a single corporate operations portal backed by seasoned Nigerian compliance specialists.
           </p>
 
           <div className="grid-4">
@@ -369,100 +424,90 @@ function HomePage() {
         </div>
       </section>
 
+      {/* Meet Our Verified Consultants (Direct Booking Entry) */}
       <section className="section">
         <div className="container">
-          <span className="section-kicker">Services Catalogue</span>
-          <h2 className="section-heading">
-            Corporate, Tax, Regulatory & Brand Protection Services
-          </h2>
-          <p className="section-lead">
-            Explore our corporate, tax, regulatory, and brand protection services structured around every stage of your business journey.
-          </p>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "1rem", marginBottom: "2rem" }}>
+            <div>
+              <span className="section-kicker">Advisory Practice</span>
+              <h2 className="section-heading" style={{ marginBottom: "0.35rem" }}>
+                Consult Directly With Verified QCS Specialists
+              </h2>
+              <p className="section-lead" style={{ marginBottom: 0 }}>
+                Select an advisor below to view their practice focus and reserve an open consultation slot.
+              </p>
+            </div>
+            <Link to="/consultation" className="btn-outline">View All Availability →</Link>
+          </div>
 
           <div className="grid-3">
-            {activeServices.map((service) => (
-              <div key={service.slug} className="card">
+            {VERIFIED_ADVISORS.map((adv) => (
+              <div key={adv.id} className="card">
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.6rem" }}>
-                    <span className="card-tag" style={{ marginBottom: 0 }}>{service.category || service.stage}</span>
-                    <span style={{ fontSize: "0.82rem", fontWeight: 700, color: "#10243A" }}>
-                      {service.priceType === "quote" || !service.price
-                        ? "Custom Quote"
-                        : `${service.priceType === "starting" ? "From " : ""}₦${Number(service.price).toLocaleString()}`}
-                    </span>
+                    <span className="card-tag" style={{ marginBottom: 0 }}>Verified Consultant</span>
+                    <span style={{ fontSize: "0.78rem", color: "#5A687D", fontWeight: 600 }}>{adv.experience}</span>
                   </div>
-                  <h3 className="card-title">{service.title}</h3>
-                  <p className="card-text">{service.summary}</p>
+                  <h3 className="card-title">{adv.name}</h3>
+                  <div style={{ fontSize: "0.85rem", fontWeight: 700, color: "#315E9B", marginBottom: "0.45rem" }}>
+                    {adv.role}
+                  </div>
+                  <p className="card-text">{adv.specialty}</p>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#10243A", marginBottom: "1rem" }}>
+                    Fee: {adv.feeLabel}
+                  </div>
                 </div>
-                <Link to={`/services/${service.slug}`} className="btn-outline" style={{ width: "100%" }}>
-                  {service.cta} →
+                <Link
+                  to={`/consultation?advisor=${encodeURIComponent(adv.name)}`}
+                  className="btn-primary"
+                  style={{ width: "100%" }}
+                >
+                  Book With {adv.name.split(" ")[0]} →
                 </Link>
               </div>
             ))}
           </div>
-
-          <PostIncorporationHub />
         </div>
       </section>
 
+      {/* Clean Routing Cards to Dedicated Platform Pages */}
       <section className="section section-alt">
         <div className="container">
-          <span className="section-kicker">How It Works</span>
-          <h2 className="section-heading">A Clear, Guided Path From Request to Resolution.</h2>
-          <div className="grid-3" style={{ marginTop: "2rem" }}>
-            {HOW_IT_WORKS_STEPS.map((item) => (
-              <div key={item.step} className="card">
-                <div>
-                  <div style={{ fontSize: "1.6rem", fontWeight: 800, color: "#C8A96B", marginBottom: "0.5rem" }}>
-                    Step {item.step}
-                  </div>
-                  <h3 className="card-title">{item.title}</h3>
-                  <p className="card-text" style={{ marginBottom: 0 }}>{item.description}</p>
-                </div>
+          <span className="section-kicker">Explore Platform</span>
+          <h2 className="section-heading">Everything Your Business Needs in Dedicated Workspaces</h2>
+          <div className="grid-3" style={{ marginTop: "1.75rem" }}>
+            <div className="card">
+              <div>
+                <span className="card-tag">Catalogue & CAC Directory</span>
+                <h3 className="card-title">Corporate & Regulatory Services</h3>
+                <p className="card-text">
+                  Browse Business Name, LLC, NGO registrations, TaxPro Max, SCUML, Trademark protection, and our searchable CAC post-incorporation directory.
+                </p>
               </div>
-            ))}
-          </div>
-        </div>
-      </section>
+              <Link to="/services" className="btn-outline" style={{ width: "100%" }}>Open Services Catalogue →</Link>
+            </div>
 
-      <section className="section">
-        <div className="container">
-          <span className="section-kicker">Pricing & Compliance Monitoring</span>
-          <h2 className="section-heading">Transparent Service Fees & Optional Ongoing Monitoring.</h2>
-          <p className="section-lead">
-            Every business has different needs. You can engage QCS for single one-off filings without any subscription commitment, or opt into a monitoring plan for continuous peace of mind.
-          </p>
-
-          <div className="grid-4">
-            {PRICING_PLANS.map((plan) => (
-              <div
-                key={plan.name}
-                className="card"
-                style={plan.highlight ? { border: "2px solid #10243A", boxShadow: "0 14px 32px rgba(16,36,58,0.1)" } : {}}
-              >
-                <div>
-                  {plan.highlight && <span className="card-tag" style={{ background: "#C8A96B", color: "#10243A" }}>Most Popular</span>}
-                  <h3 className="card-title">{plan.name}</h3>
-                  <div style={{ fontSize: "1.65rem", fontWeight: 800, color: "#10243A", margin: "0.4rem 0" }}>
-                    {plan.price}
-                  </div>
-                  <div style={{ fontSize: "0.82rem", color: "#5A687D", marginBottom: "1rem" }}>{plan.period}</div>
-                  <p className="card-text">{plan.description}</p>
-                  <ul style={{ paddingLeft: "1.1rem", fontSize: "0.88rem", color: "#202B3C", marginBottom: "1.5rem" }}>
-                    {plan.features.map((feat) => (
-                      <li key={feat} style={{ marginBottom: "0.45rem" }}>{feat}</li>
-                    ))}
-                  </ul>
-                </div>
-                <Link to={plan.name.includes("One-Off") ? "/services" : "/register"} className="btn-primary" style={{ width: "100%" }}>
-                  {plan.cta}
-                </Link>
+            <div className="card">
+              <div>
+                <span className="card-tag">Guided Process</span>
+                <h3 className="card-title">How Ashcombe Works</h3>
+                <p className="card-text">
+                  See how our step-by-step intake, specialist review, encrypted vault delivery, and traffic-light compliance monitoring protect your company.
+                </p>
               </div>
-            ))}
-          </div>
+              <Link to="/how-it-works" className="btn-outline" style={{ width: "100%" }}>View Process →</Link>
+            </div>
 
-          <div className="ndpa-box" style={{ marginTop: "1.75rem" }}>
-            <strong>Disclaimer:</strong> Statutory government filing fees and one-off registrations are billed separately unless explicitly stated. Subscription monitoring helps you track deadlines and stay organized, though timely compliance also depends on prompt client documentation and statutory agency timelines.
+            <div className="card">
+              <div>
+                <span className="card-tag">Transparent Fees</span>
+                <h3 className="card-title">Pricing & Compliance Plans</h3>
+                <p className="card-text">
+                  Compare one-off statutory filing engagements with optional ongoing compliance monitoring subscriptions tailored to your entity size.
+                </p>
+              </div>
+              <Link to="/pricing" className="btn-outline" style={{ width: "100%" }}>View Pricing & Plans →</Link>
+            </div>
           </div>
         </div>
       </section>
@@ -470,7 +515,7 @@ function HomePage() {
   );
 }
 
-// 2. SERVICES DIRECTORY PAGE
+// 2. SERVICES DIRECTORY PAGE (Full Services Catalogue + Searchable CAC Post-Incorporation Directory)
 function ServicesPage() {
   const activeServices = getDynamicServices().filter((s) => s.active !== false);
 
@@ -950,11 +995,11 @@ function PostIncorporationRequestPage() {
   );
 }
 
-// 5. ABOUT QCS & ASHCOMBE PAGE
+// 5. ABOUT QCS & ASHCOMBE PAGE (Includes Advisory Team Showcase)
 function AboutPage() {
   return (
     <section className="section">
-      <div className="container" style={{ maxWidth: "880px" }}>
+      <div className="container" style={{ maxWidth: "960px" }}>
         <span className="section-kicker">About QCS & Ashcombe</span>
         <h1 className="section-heading">
           Sheltering Nigerian Businesses With Structure and Clarity.
@@ -967,19 +1012,40 @@ function AboutPage() {
           </p>
         </div>
 
-        <div className="card">
+        <div className="card" style={{ marginBottom: "2.25rem" }}>
           <h3 className="card-title">How We Work</h3>
           <p className="card-text" style={{ marginBottom: 0 }}>
             Queen Corporate Services Ltd (QCS) remains your dedicated professional services provider. Ashcombe is the modern digital experience built to make working with our team faster, clearer, and more transparent. Whether you are registering your very first Business Name or managing multi-entity regulatory compliance, you get the rigor of seasoned corporate specialists backed by a clean, structured digital platform.
           </p>
+        </div>
+
+        <span className="section-kicker">QCS Advisory Practice</span>
+        <h2 className="section-heading" style={{ fontSize: "1.6rem" }}>Meet Our Consultants & Compliance Specialists</h2>
+        <div className="grid-3" style={{ marginTop: "1.25rem" }}>
+          {VERIFIED_ADVISORS.map((adv) => (
+            <div key={adv.id} className="card">
+              <div>
+                <span className="card-tag">{adv.experience}</span>
+                <h3 className="card-title">{adv.name}</h3>
+                <div style={{ fontSize: "0.84rem", fontWeight: 700, color: "#315E9B", marginBottom: "0.4rem" }}>{adv.role}</div>
+                <p className="card-text">{adv.specialty}</p>
+              </div>
+              <Link to={`/consultation?advisor=${encodeURIComponent(adv.name)}`} className="btn-primary" style={{ width: "100%" }}>
+                Book Consultation →
+              </Link>
+            </div>
+          ))}
         </div>
       </div>
     </section>
   );
 }
 
-// 6. AUTOMATED CONSULTATION BOOKING PAGE (Tomorrow -> 1 Month Window + Auto & Manual Slot Locking)
+// 6. AUTOMATED CONSULTATION BOOKING PAGE (Visible Consultant Cards + Tomorrow -> 1 Month Window + Conflict Prevention)
 function ConsultationPage() {
+  const [searchParams] = useSearchParams();
+  const preselectedAdvisor = searchParams.get("advisor");
+
   const configuredSlots =
     JSON.parse(localStorage.getItem("ashcombe_slots") || "null") || DEFAULT_CONSULTATION_SLOTS;
   const existingBookings = JSON.parse(localStorage.getItem("ashcombe_consultations") || "[]");
@@ -1009,6 +1075,8 @@ function ConsultationPage() {
     configuredSlots.find((s) => !isSlotUnavailable(tomorrowStr, s)) || configuredSlots[0] || "11:00 AM WAT";
 
   const [form, setForm] = useState({
+    assignedConsultant:
+      VERIFIED_ADVISORS.find((a) => a.name === preselectedAdvisor)?.name || VERIFIED_ADVISORS[0].name,
     category: CONSULTATION_CATEGORIES[0],
     fullName: "",
     businessName: "",
@@ -1056,39 +1124,74 @@ function ConsultationPage() {
       id: `CONS-${Math.floor(10000 + Math.random() * 90000)}`,
       timezone: "Africa/Lagos (WAT)",
       paymentStatus: "Pending / Free Assessment",
-      assignedConsultant: "QCS Senior Advisor",
       status: "Confirmed",
       notes: ""
     };
 
     localStorage.setItem("ashcombe_consultations", JSON.stringify([newBooking, ...existingBookings]));
     logPlatformActivity(
-      `Consultation locked in by ${form.fullName} for ${formatReadableDate(form.bookingDate)} @ ${form.timeSlot}`
+      `Consultation locked in by ${form.fullName} with ${form.assignedConsultant} for ${formatReadableDate(form.bookingDate)} @ ${form.timeSlot}`
     );
     setBooked(true);
   };
 
   return (
     <section className="section">
-      <div className="container" style={{ maxWidth: "780px" }}>
+      <div className="container" style={{ maxWidth: "880px" }}>
         <span className="section-kicker">Automated Scheduling • Africa/Lagos (WAT)</span>
-        <h1 className="section-heading">Not Sure Where to Start? Speak With a QCS Specialist.</h1>
+        <h1 className="section-heading">Choose Your QCS Consultant & Book a Session</h1>
         <p className="section-lead">
-          Same-day bookings are closed so our specialists can prepare properly. Select any date from tomorrow ({formatReadableDate(tomorrowStr)}) up to 1 month ahead ({formatReadableDate(maxOneMonthStr)}), and pick an open WAT time slot.
+          Inspect our verified consultants below, pick your topic, and reserve any open WAT time slot between tomorrow ({formatReadableDate(tomorrowStr)}) and 1 month ahead ({formatReadableDate(maxOneMonthStr)}).
         </p>
+
+        {/* Step 0: Visible Consultant Directory Cards */}
+        <div className="grid-3" style={{ marginBottom: "2rem" }}>
+          {VERIFIED_ADVISORS.map((adv) => {
+            const isSelected = form.assignedConsultant === adv.name;
+            return (
+              <div
+                key={adv.id}
+                onClick={() => setForm({ ...form, assignedConsultant: adv.name })}
+                className="card"
+                style={{
+                  cursor: "pointer",
+                  border: isSelected ? "2px solid #10243A" : "1px solid #E2E8F0",
+                  background: isSelected ? "#F8FAFC" : "#FFFFFF"
+                }}
+              >
+                <div>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.5rem" }}>
+                    <span className="card-tag" style={{ marginBottom: 0, background: isSelected ? "#10243A" : undefined, color: isSelected ? "#FFFFFF" : undefined }}>
+                      {isSelected ? "✓ Selected Advisor" : "Available Advisor"}
+                    </span>
+                    <span style={{ fontSize: "0.75rem", color: "#5A687D", fontWeight: 600 }}>{adv.experience}</span>
+                  </div>
+                  <h3 className="card-title" style={{ fontSize: "1.02rem" }}>{adv.name}</h3>
+                  <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#315E9B", marginBottom: "0.35rem" }}>{adv.role}</div>
+                  <p style={{ fontSize: "0.82rem", color: "#5A687D", marginBottom: "0.5rem" }}>{adv.specialty}</p>
+                  <div style={{ fontSize: "0.8rem", fontWeight: 700, color: "#10243A" }}>{adv.feeLabel}</div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
 
         <div className="card">
           {booked ? (
             <div style={{ background: "#DCFCE7", color: "#15803D", padding: "1.5rem", borderRadius: "10px" }}>
               <h3>Consultation Session Locked In</h3>
               <p style={{ marginTop: "0.5rem" }}>
-                Thank you, <strong>{form.fullName}</strong>. Your <strong>{form.category}</strong> session via{" "}
-                <strong>{form.format}</strong> is confirmed for{" "}
+                Thank you, <strong>{form.fullName}</strong>. Your <strong>{form.category}</strong> session with{" "}
+                <strong>{form.assignedConsultant}</strong> via <strong>{form.format}</strong> is confirmed for{" "}
                 <strong>
                   {formatReadableDate(form.bookingDate)} at {form.timeSlot} (Africa/Lagos)
                 </strong>
                 . This time slot is now automatically reserved for you.
               </p>
+              <div style={{ marginTop: "1rem", display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+                <Link to="/client-dashboard" className="btn-primary">View in My Workspace</Link>
+                <button type="button" className="btn-outline" onClick={() => setBooked(false)}>Book Another Session</button>
+              </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit}>
@@ -1249,7 +1352,7 @@ function ConsultationPage() {
               </div>
 
               <button type="submit" className="btn-primary" style={{ width: "100%", padding: "0.85rem" }}>
-                Confirm & Lock In Consultation Slot
+                Confirm & Lock In Consultation With {form.assignedConsultant.split(" ")[0]}
               </button>
             </form>
           )}
@@ -1310,6 +1413,9 @@ function PricingPage() {
               <Link to="/register" className="btn-primary" style={{ width: "100%" }}>{plan.cta}</Link>
             </div>
           ))}
+        </div>
+        <div className="ndpa-box" style={{ marginTop: "1.75rem" }}>
+          <strong>Disclaimer:</strong> Statutory government filing fees and one-off registrations are billed separately unless explicitly stated. Subscription monitoring helps you track deadlines and stay organized, though timely compliance also depends on prompt client documentation and statutory agency timelines.
         </div>
       </div>
     </section>
@@ -1406,7 +1512,7 @@ function ContactPage() {
   );
 }
 
-// 8. CLIENT DASHBOARD (Protected Route: Requires Sign In)
+// 8. CLIENT DASHBOARD (Includes Booked Consultations History & Self-Service Cancellation)
 function ClientDashboard() {
   const navigate = useNavigate();
   const storedUser = localStorage.getItem("ashcombe_user");
@@ -1419,6 +1525,7 @@ function ClientDashboard() {
   }, [user, navigate]);
 
   const [requests, setRequests] = useState([]);
+  const [consultations, setConsultations] = useState([]);
   const [vaultDocs, setVaultDocs] = useState([]);
   const [businesses, setBusinesses] = useState([]);
   const [activeBizIndex, setActiveBizIndex] = useState(0);
@@ -1432,6 +1539,9 @@ function ClientDashboard() {
     if (!user) return;
     const allReqs = JSON.parse(localStorage.getItem("ashcombe_requests") || "[]");
     setRequests(allReqs);
+
+    const allConsultations = JSON.parse(localStorage.getItem("ashcombe_consultations") || "[]");
+    setConsultations(allConsultations);
 
     const allDocs = JSON.parse(localStorage.getItem("ashcombe_vault_docs") || "[]");
     setVaultDocs(allDocs);
@@ -1465,6 +1575,15 @@ function ClientDashboard() {
     localStorage.removeItem("ashcombe_token");
     localStorage.removeItem("ashcombe_user");
     navigate("/login");
+  };
+
+  const handleCancelClientConsultation = (bookingId) => {
+    const updated = consultations.map((c) =>
+      c.id === bookingId ? { ...c, status: "Cancelled" } : c
+    );
+    setConsultations(updated);
+    localStorage.setItem("ashcombe_consultations", JSON.stringify(updated));
+    logPlatformActivity(`Client ${user.fullName} cancelled consultation ${bookingId} (time slot released)`);
   };
 
   const handleAddBusiness = (e) => {
@@ -1532,6 +1651,7 @@ function ClientDashboard() {
             <button type="button" onClick={() => setShowAddBiz(!showAddBiz)} className="btn-outline">
               + Add Existing Business
             </button>
+            <Link to="/consultation" className="btn-outline">+ Book Consultation</Link>
             <Link to="/services" className="btn-primary">+ Request New Filing</Link>
             <button type="button" onClick={handleLogout} className="btn-outline">Sign Out</button>
           </div>
@@ -1614,6 +1734,59 @@ function ClientDashboard() {
             </div>
           </div>
         )}
+
+        {/* Booked Consultations & Self-Service Cancellation */}
+        <div className="card" style={{ marginBottom: "2rem" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "1rem" }}>
+            <div>
+              <span className="card-tag">Appointment Booking History</span>
+              <h3 className="card-title" style={{ marginBottom: 0 }}>My Scheduled Consultations ({consultations.length})</h3>
+            </div>
+            <Link to="/consultation" className="btn-primary btn-sm">+ Schedule Session</Link>
+          </div>
+
+          {consultations.length === 0 ? (
+            <p className="card-text" style={{ marginBottom: 0 }}>
+              No consultations scheduled yet. Book a session with a QCS specialist anytime.
+            </p>
+          ) : (
+            <div className="grid-3">
+              {consultations.map((c) => {
+                const cancelled = c.status === "Cancelled";
+                return (
+                  <div key={c.id} style={{ padding: "1rem", border: "1px solid #E2E8F0", borderRadius: "10px" }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.4rem" }}>
+                      <strong>{c.id}</strong>
+                      <span className={`status-badge ${cancelled ? "badge-red" : "badge-green"}`}>
+                        {c.status}
+                      </span>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: "0.94rem", color: "#10243A" }}>{c.category}</div>
+                    <div style={{ fontSize: "0.82rem", color: "#5A687D", marginTop: "0.35rem" }}>
+                      Advisor: <strong>{c.assignedConsultant || "QCS Senior Advisor"}</strong>
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "#5A687D" }}>
+                      Schedule: <strong>{formatReadableDate(c.bookingDate)} • {c.timeSlot}</strong>
+                    </div>
+                    <div style={{ fontSize: "0.82rem", color: "#5A687D" }}>
+                      Format: {c.format}
+                    </div>
+                    {!cancelled && c.status !== "Completed" && (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelClientConsultation(c.id)}
+                        className="btn-outline btn-sm"
+                        style={{ marginTop: "0.75rem", width: "100%", color: "#B91C1C", borderColor: "#FCA5A5" }}
+                      >
+                        Cancel Booking & Release Slot
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
 
         <div className="grid-2">
           <div className="card">
@@ -1708,7 +1881,7 @@ function ClientDashboard() {
   );
 }
 
-// 9. ROLE-RESTRICTED QCS EXECUTIVE & STAFF CONTROL CENTRE (/admin-dashboard)
+// 9. ISOLATED EXECUTIVE QCS COMMAND CENTRE (/admin-dashboard)
 function AdminDashboard() {
   const navigate = useNavigate();
   const storedUser = localStorage.getItem("ashcombe_user");
@@ -1835,10 +2008,19 @@ function AdminDashboard() {
       const initialStaff = [
         {
           id: "STF-01",
-          fullName: "Queen Corporate Services Lead",
+          fullName: "Uchedu Chidimma Esther, SICBC",
           email: "admin@ashcombe.ng",
           role: "Super Admin",
-          specialty: "Executive Governance & Advisory",
+          specialty: "Executive Governance & CAC Compliance",
+          tempPassword: "",
+          active: true
+        },
+        {
+          id: "STF-02",
+          fullName: "Barr. Chukwuma Nwosu, LL.M",
+          email: "chukwuma@ashcombe.ng",
+          role: "Senior Corporate Consultant",
+          specialty: "FIRS Tax, Trademark & NGO Trustees",
           tempPassword: "",
           active: true
         }
@@ -1993,7 +2175,7 @@ function AdminDashboard() {
     const updated = [...staffMembers, newMember];
     setStaffMembers(updated);
     localStorage.setItem("ashcombe_staff", JSON.stringify(updated));
-    logPlatformActivity(`Onboarded ${newStaffForm.fullName} as ${newStaffForm.role}`);
+    logPlatformActivity(`Onboarded Sub-Admin/Staff ${newStaffForm.fullName} as ${newStaffForm.role}`);
     setNewStaffForm({
       fullName: "",
       email: "",
@@ -2041,7 +2223,7 @@ function AdminDashboard() {
   const selectedRequest = requests.find((r) => r.id === selectedReqId);
 
   return (
-    <div className="admin-layout">
+    <div className="admin-layout" style={{ minHeight: "100vh" }}>
       <aside className="admin-sidebar">
         <div>
           <div style={{ marginBottom: "1.25rem", paddingBottom: "1rem", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
@@ -2049,7 +2231,7 @@ function AdminDashboard() {
               ASHCOMBE BY QCS
             </div>
             <div style={{ fontSize: "0.78rem", color: "#94A3B8" }}>
-              {isSupportOfficer ? "Client Support Desk" : "QCS Administration"}
+              {isSupportOfficer ? "Client Support Desk" : "Executive Command Centre"}
             </div>
           </div>
 
@@ -2082,7 +2264,7 @@ function AdminDashboard() {
             Signed in: <strong style={{ color: "#FFFFFF" }}>{adminUser?.fullName || "QCS Admin"}</strong>
             <div>Role: <span style={{ color: "#C8A96B", fontWeight: 700 }}>{currentStaffRole}</span></div>
           </div>
-          <button type="button" onClick={handleLogout} className="btn-outline" style={{ width: "100%", fontSize: "0.82rem" }}>
+          <button type="button" onClick={handleLogout} className="btn-outline" style={{ width: "100%", fontSize: "0.82rem", color: "#FFFFFF", borderColor: "rgba(255,255,255,0.3)" }}>
             Sign Out Securely
           </button>
         </div>
@@ -2580,7 +2762,7 @@ function AdminDashboard() {
                             <select
                               className="form-select"
                               style={{ padding: "0.35rem", fontSize: "0.82rem" }}
-                              value={c.assignedConsultant || "QCS Senior Advisor"}
+                              value={c.assignedConsultant || VERIFIED_ADVISORS[0].name}
                               onChange={(e) => updateConsultationField(c.id, "assignedConsultant", e.target.value)}
                             >
                               {staffMembers.map((st) => (
@@ -3057,7 +3239,7 @@ function AdminDashboard() {
                   />
                 </div>
                 <button type="submit" className="btn-primary" style={{ width: "100%" }}>
-                  Create Staff Account
+                  Create Sub-Admin / Staff Account
                 </button>
               </form>
             </div>
@@ -3090,11 +3272,22 @@ function AdminDashboard() {
   );
 }
 
-export default function App() {
+// Layout wrapper controlling Navbar & Footer visibility per page
+function AppShell() {
+  const location = useLocation();
+  const path = location.pathname;
+
+  // Hide public marketing Navbar inside Admin Command Centre & Admin Login
+  const hideNavbar =
+    path.startsWith("/admin-dashboard") || path.startsWith("/admin-login");
+
+  // Show marketing Footer ONLY on Home (/) and About (/about) — hidden on FAQ, Contact, Pricing, How It Works, Services, Auth, and Dashboards
+  const showFooter = path === "/" || path === "/about";
+
   return (
-    <Router>
-      <Navbar />
-      <main style={{ minHeight: "75vh" }}>
+    <>
+      {!hideNavbar && <Navbar />}
+      <main style={{ minHeight: hideNavbar ? "100vh" : "75vh" }}>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/services" element={<ServicesPage />} />
@@ -3104,6 +3297,7 @@ export default function App() {
           <Route path="/how-it-works" element={<HowItWorksPage />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/consultation" element={<ConsultationPage />} />
+          <Route path="/book" element={<ConsultationPage />} />
           <Route path="/faq" element={<FaqPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/login" element={<Login />} />
@@ -3111,9 +3305,18 @@ export default function App() {
           <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/client-dashboard" element={<ClientDashboard />} />
           <Route path="/admin-dashboard" element={<AdminDashboard />} />
+          <Route path="*" element={<HomePage />} />
         </Routes>
       </main>
-      <Footer />
+      {showFooter && <Footer />}
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <Router>
+      <AppShell />
     </Router>
   );
 }
