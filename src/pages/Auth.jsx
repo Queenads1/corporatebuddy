@@ -174,6 +174,23 @@ export function Login() {
           Sign in to manage your scheduled consultations, service filings, and compliance documents.
         </p>
 
+        {statusNote && (
+          <div
+            style={{
+              background: "#EFF6FF",
+              color: "#1E40AF",
+              border: "1px solid #BFDBFE",
+              padding: "0.7rem 0.95rem",
+              borderRadius: "10px",
+              fontSize: "0.84rem",
+              fontWeight: 600,
+              marginBottom: "1rem"
+            }}
+          >
+            {statusNote}
+          </div>
+        )}
+
         {errorMsg && (
           <div style={{ background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", padding: "0.75rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.86rem", fontWeight: 600 }}>
             {errorMsg}
@@ -273,6 +290,23 @@ export function Register() {
           Register to book corporate advisory sessions, track CAC filings, and store compliance records securely.
         </p>
 
+        {statusNote && (
+          <div
+            style={{
+              background: "#EFF6FF",
+              color: "#1E40AF",
+              border: "1px solid #BFDBFE",
+              padding: "0.7rem 0.95rem",
+              borderRadius: "10px",
+              fontSize: "0.84rem",
+              fontWeight: 600,
+              marginBottom: "1rem"
+            }}
+          >
+            {statusNote}
+          </div>
+        )}
+
         {errorMsg && (
           <div style={{ background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", padding: "0.75rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.86rem", fontWeight: 600 }}>
             {errorMsg}
@@ -348,21 +382,37 @@ export function AdminLogin() {
   const [password, setPassword] = useState("");
   const location = useLocation();
   const [errorMsg, setErrorMsg] = useState(location.state?.revokedMessage || "");
+  const [statusNote, setStatusNote] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+
+  const loginWithRetry = async (cleanEmail, pwd) => {
+    try {
+      return await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, password: pwd })
+      });
+    } catch {
+      setStatusNote("Waking up backend server, retrying...");
+      await new Promise((r) => setTimeout(r, 2500));
+      return await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, password: pwd })
+      });
+    }
+  };
 
   const handleStaffLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
     setErrorMsg("");
+    setStatusNote("");
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      const res = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: cleanEmail, password })
-      });
+      const res = await loginWithRetry(cleanEmail, password);
 
       const data = await res.json();
       if (res.ok && data?.user) {
@@ -435,6 +485,7 @@ export function AdminLogin() {
 
       setErrorMsg("Unable to reach backend server and credentials did not match local admin records.");
     } finally {
+      setStatusNote("");
       setLoading(false);
     }
   };
@@ -495,6 +546,23 @@ export function AdminLogin() {
         <p style={{ color: "#64748b", fontSize: "0.9rem", marginBottom: "1.5rem" }}>
           Sign in with your authorized QCS Executive Admin or Lead Consultant credentials to manage appointments, approvals, and client operations.
         </p>
+
+        {statusNote && (
+          <div
+            style={{
+              background: "#EFF6FF",
+              color: "#1E40AF",
+              border: "1px solid #BFDBFE",
+              padding: "0.7rem 0.95rem",
+              borderRadius: "10px",
+              fontSize: "0.84rem",
+              fontWeight: 600,
+              marginBottom: "1rem"
+            }}
+          >
+            {statusNote}
+          </div>
+        )}
 
         {errorMsg && (
           <div

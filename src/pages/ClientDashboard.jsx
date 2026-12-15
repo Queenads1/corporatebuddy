@@ -80,6 +80,13 @@ export default function ClientDashboard() {
     // Verify live session & revocation status with backend
     fetch(`${API_BASE_URL}/auth/me`, { headers: getAuthHeaders() })
       .then(async (res) => {
+        if (res.status === 401) {
+          clearSessionUser();
+          navigate("/login", {
+            state: { revokedMessage: "Your session expired. Please sign in again." }
+          });
+          return;
+        }
         if (res.status === 403) {
           const data = await res.json().catch(() => ({}));
           if (data?.code === "ACCESS_REVOKED") {

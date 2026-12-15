@@ -179,19 +179,38 @@ export default function AdminDashboard() {
     method: "Paystack / Bank Transfer"
   });
 
+  const handleAuthExpired = useCallback(
+    (msg) => {
+      clearSessionUser();
+      navigate("/admin-login", {
+        state: {
+          revokedMessage:
+            msg || "Your session token expired or was issued offline. Please sign in again to connect to the live server."
+        }
+      });
+    },
+    [navigate]
+  );
+
   const fetchRemoteData = useCallback(() => {
     const defaultLocalStaff = JSON.parse(localStorage.getItem("ashcombe_staff") || "[]");
+    const activeToken = localStorage.getItem("cb_token") || localStorage.getItem("ashcombe_token");
+    if (!activeToken || activeToken === "qcs_local_session_token") {
+      handleAuthExpired("Offline session detected. Please sign in again with your admin credentials to obtain a live server token.");
+      return;
+    }
 
-    // Check live staff session revocation
+    // Check live staff session & revocation status
     fetch(`${API_BASE_URL}/auth/me`, { headers: getAuthHeaders() })
       .then(async (res) => {
+        if (res.status === 401) {
+          handleAuthExpired("Your admin session has expired or is invalid. Please sign in again.");
+          return;
+        }
         if (res.status === 403) {
           const data = await res.json().catch(() => ({}));
           if (data?.code === "ACCESS_REVOKED") {
-            clearSessionUser();
-            navigate("/admin-login", {
-              state: { revokedMessage: data.message || "Access Revoked: Your portal access has been revoked." }
-            });
+            handleAuthExpired(data.message || "Access Revoked: Your portal access has been revoked.");
           }
         }
       })
@@ -367,7 +386,7 @@ export default function AdminDashboard() {
         })
         .catch(() => {});
     }
-  }, [isSuperAdmin, navigate]);
+  }, [isSuperAdmin, handleAuthExpired]);
 
   const handleManualSync = () => {
     setSyncing(true);
@@ -653,6 +672,11 @@ export default function AdminDashboard() {
       });
 
       const data = await res.json().catch(() => ({}));
+      if (res.status === 401) {
+        handleAuthExpired("Your admin session token expired or is invalid. Please sign in again.");
+        setCreatingStaff(false);
+        return;
+      }
       if (!res.ok) {
         setStaffFeedback({
           type: "error",

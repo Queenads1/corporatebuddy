@@ -773,8 +773,9 @@ a {
 }
 
 .admin-search-input {
-  min-width: 240px;
-  flex: 1 1 260px;
+  min-width: 0;
+  width: 100%;
+  flex: 1 1 200px;
   max-width: 420px;
 }
 
