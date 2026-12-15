@@ -5,6 +5,29 @@ const db = require("../config/db");
 
 const router = express.Router();
 
+// Ensure users table exists and detect password column name automatically
+async function getPasswordColumnName() {
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      full_name VARCHAR(255) NOT NULL,
+      email VARCHAR(255) NOT NULL UNIQUE,
+      password VARCHAR(255) NOT NULL,
+      role VARCHAR(50) DEFAULT 'client',
+      staff_role VARCHAR(100) DEFAULT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  const [cols] = await db.query("SHOW COLUMNS FROM users");
+  const colNames = cols.map((c) => c.Field);
+  if (colNames.includes("password")) return "password";
+  if (colNames.includes("password_hash")) return "password_hash";
+
+  await db.query("ALTER TABLE users ADD COLUMN password VARCHAR(255) NOT NULL");
+  return "password";
+}
+
 // POST /api/auth/register (Public registration locked strictly to "client")
 router.post("/register", async (req, res) => {
   try {
@@ -12,6 +35,8 @@ router.post("/register", async (req, res) => {
     if (!fullName || !email || !password) {
       return res.status(400).json({ message: "Full name, email, and password are required." });
     }
+
+    const pwdCol = await getPasswordColumnName();
 
     const [existing] = await db.query("SELECT id FROM users WHERE email = ?", [email]);
     if (existing.length > 0) {
@@ -22,13 +47,13 @@ router.post("/register", async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 10);
 
     const [result] = await db.query(
-      "INSERT INTO users (full_name, email, password, role) VALUES (?, ?, ?, ?)",
+      `INSERT INTO users (full_name, email, ${pwdCol}, role) VALUES (?, ?, ?, ?)`,
       [fullName, email, passwordHash, userRole]
     );
 
     const token = jwt.sign(
       { id: result.insertId, email, role: userRole, fullName },
-      process.env.JWT_SECRET,
+      process.env.JWT_SECRET || "qcs_super_secret_jwt_key_2026",
       { expiresIn: "7d" }
     );
 
@@ -37,7 +62,8 @@ router.post("/register", async (req, res) => {
       user: { id: result.insertId, fullName, email, role: userRole }
     });
   } catch (err) {
-    res.status(500).json({ message: "Registration failed.", error: err.message });
+    console.error("Register error:", err);
+    res.status(500).json({ message: `Registration failed: ${err.message}` });
   }
 });
 
@@ -67,16 +93,23 @@ router.post("/login", async (req, res) => {
 
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role, fullName: user.full_name },
-      process.env.JWT_SECRET,
+      process.env.JWT_SECRET || "qcs_super_secret_jwt_key_2026",
       { expiresIn: "7d" }
     );
 
     res.json({
       token,
-      user: { id: user.id, fullName: user.full_name, email: user.email, role: user.role }
+      user: {
+        id: user.id,
+        fullName: user.full_name,
+        email: user.email,
+        role: user.role,
+        staffRole: user.staff_role || "Super Admin"
+      }
     });
   } catch (err) {
-    res.status(500).json({ message: "Login failed.", error: err.message });
+    console.error("Login error:", err);
+    res.status(500).json({ message: `Login failed: ${err.message}` });
   }
 });
 
