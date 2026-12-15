@@ -1,4 +1,5 @@
 const express = require("express");
+const bcrypt = require("bcryptjs");
 const db = require("../config/db");
 const { verifyToken, authorizeRoles } = require("../middleware/authMiddleware");
 const { sendAlertEmail } = require("../config/mailer");
@@ -75,7 +76,7 @@ router.get("/inquiries", verifyToken, authorizeRoles("consultant", "admin"), asy
 });
 
 // ============================================================================
-// PROVIDER AVAILABILITY & BLOCKED SLOTS MANAGEMENT (Project 3 Requirement)
+// PROVIDER AVAILABILITY & BLOCKED SLOTS MANAGEMENT
 // ============================================================================
 
 // GET /api/availability?date=YYYY-MM-DD (Public check of booked & blocked slots)
@@ -142,7 +143,7 @@ router.delete("/availability/block/:id", verifyToken, authorizeRoles("consultant
 });
 
 // ============================================================================
-// CONSULTATION APPOINTMENTS & CONFLICT PREVENTION (Project 3 Requirement)
+// CONSULTATION APPOINTMENTS & CONFLICT PREVENTION
 // ============================================================================
 
 // POST /api/consultations (Book a Consultation with Double-Booking Conflict Prevention)
@@ -284,7 +285,6 @@ router.patch("/consultations/:id/status", verifyToken, async (req, res) => {
       return res.status(404).json({ message: "Booking not found." });
     }
 
-    // Customers may only modify their own booking
     const isStaff = req.user.role === "admin" || req.user.role === "consultant";
     const isOwner =
       Number(booking.client_id) === Number(req.user.id) ||
@@ -294,7 +294,6 @@ router.patch("/consultations/:id/status", verifyToken, async (req, res) => {
       return res.status(403).json({ message: "You are not authorized to modify this booking." });
     }
 
-    // If rescheduling to a new date/time, run double-booking check first
     if (status === "Rescheduled" && slotDate && slotTime) {
       const [conflicts] = await db.query(
         `SELECT id FROM consultations
@@ -523,6 +522,59 @@ router.get("/admin/users", verifyToken, authorizeRoles("admin"), async (req, res
     res.json(rows);
   } catch (error) {
     res.status(500).json({ message: "Failed to load users.", error: error.message });
+  }
+});
+
+// POST /api/admin/staff (Executive Admin creates Consultant or Co-Admin account in MySQL)
+router.post("/admin/staff", verifyToken, authorizeRoles("admin"), async (req, res) => {
+  try {
+    const { fullName, email, phone, role, password } = req.body;
+    if (!fullName || !email || !password) {
+      return res.status(400).json({ message: "Full name, email, and initial password are required." });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters." });
+    }
+
+    const staffRole = role === "admin" ? "admin" : "consultant";
+    const [existing] = await db.query("SELECT id FROM users WHERE email = ?", [email.trim()]);
+    if (existing.length > 0) {
+      return res.status(409).json({ message: "An account with this email already exists." });
+    }
+
+    const [cols] = await db.query("SHOW COLUMNS FROM users");
+    const colNames = cols.map((c) => c.Field);
+    const pwdCol = colNames.includes("password_hash") ? "password_hash" : "password";
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const [result] = await db.query(
+      `INSERT INTO users (full_name, email, phone, ${pwdCol}, role) VALUES (?, ?, ?, ?, ?)`,
+      [fullName.trim(), email.trim(), phone || "", hashedPassword, staffRole]
+    );
+
+    res.status(201).json({
+      id: result.insertId,
+      full_name: fullName.trim(),
+      email: email.trim(),
+      phone: phone || "",
+      role: staffRole,
+      message: `${staffRole === "admin" ? "Executive Admin" : "Lead Consultant"} account created! They can now sign in at /admin-login.`
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to create staff account.", error: error.message });
+  }
+});
+
+// DELETE /api/admin/users/:id (Executive Admin removes a staff/user account)
+router.delete("/admin/users/:id", verifyToken, authorizeRoles("admin"), async (req, res) => {
+  try {
+    if (Number(req.params.id) === Number(req.user.id)) {
+      return res.status(400).json({ message: "You cannot delete your own active admin session." });
+    }
+    await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
+    res.json({ message: "Account removed successfully." });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to delete account.", error: error.message });
   }
 });
 

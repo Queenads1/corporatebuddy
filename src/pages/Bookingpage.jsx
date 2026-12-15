@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { API_BASE_URL } from "../api";
 
-// Verified Service Providers / Advisors (Project 3: Provider Profiles)
+// Verified Service Providers / Advisors
 const advisorProfiles = [
   {
     id: "adv-1",

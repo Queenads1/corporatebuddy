@@ -1,339 +1,450 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
+import { API_BASE_URL } from "../api";
 
-const isLocalhost =
-  typeof window !== "undefined" &&
-  (window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1");
+// Reusable password input with show/hide eye toggle
+function PasswordField({ label, value, onChange, placeholder, minLength }) {
+  const [visible, setVisible] = useState(false);
 
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL ||
-  (isLocalhost ? "http://localhost:5000/api" : "https://corporatebuddy-api.onrender.com/api");
+  return (
+    <div>
+      <label style={{ display: "block", fontWeight: 700, fontSize: "0.86rem", color: "#1e293b", marginBottom: "0.35rem" }}>
+        {label}
+      </label>
+      <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+        <input
+          type={visible ? "text" : "password"}
+          required
+          minLength={minLength}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          className="form-input"
+          style={{ paddingRight: "2.75rem" }}
+        />
+        <button
+          type="button"
+          onClick={() => setVisible((prev) => !prev)}
+          aria-label="Toggle password visibility"
+          style={{
+            position: "absolute",
+            right: "0.75rem",
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            fontSize: "1rem"
+          }}
+        >
+          {visible ? "🙈" : "👁️"}
+        </button>
+      </div>
+    </div>
+  );
+}
 
-
-// 1. Public Client Login (/login)
+// ============================================================================
+// 1. PUBLIC CLIENT LOGIN (/login)
+// ============================================================================
 export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!email || !password) return;
     setLoading(true);
-    setStatusMsg("");
+    setErrorMsg("");
 
     try {
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, role: "client" })
+        body: JSON.stringify({ email: email.trim(), password })
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setStatusMsg(data.message || "Login failed.");
+        setErrorMsg(data.message || "Invalid email or password.");
         setLoading(false);
         return;
       }
 
-      localStorage.setItem("ashcombe_token", data.token);
-      localStorage.setItem("ashcombe_user", JSON.stringify(data.user));
-      navigate("/client-dashboard");
-    } catch (err) {
-      setStatusMsg("Unable to reach the Ashcombe server right now. Please try again shortly.");
+      localStorage.setItem("cb_token", data.token);
+      localStorage.setItem("cb_user", JSON.stringify(data.user));
+
+      if (data.user.role === "admin") {
+        navigate("/admin-dashboard");
+      } else if (data.user.role === "consultant") {
+        navigate("/consultant-dashboard");
+      } else {
+        navigate("/client-dashboard");
+      }
+    } catch {
+      setErrorMsg("Unable to connect to Corporate Buddy server. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="container" style={{ maxWidth: "460px", padding: "4rem 1rem", minHeight: "75vh" }}>
-      <div className="card">
-        <span className="card-tag">Ashcombe by QCS</span>
-        <h2 style={{ marginBottom: "0.5rem" }}>Welcome Back to Ashcombe by QCS</h2>
-        <p style={{ color: "#5A687D", marginBottom: "1.5rem", fontSize: "0.94rem" }}>
-          Sign in to view your compliance status, track active filings, and access your corporate document vault.
+    <div className="container" style={{ maxWidth: "450px", padding: "4rem 1.25rem", minHeight: "75vh" }}>
+      <div className="form-card" style={{ borderTop: "5px solid #0a2540" }}>
+        <span className="badge">CLIENT PORTAL ACCESS</span>
+        <h1 style={{ fontSize: "1.65rem", marginTop: "0.45rem", marginBottom: "0.35rem" }}>Welcome Back</h1>
+        <p style={{ color: "#64748b", fontSize: "0.92rem", marginBottom: "1.5rem" }}>
+          Sign in to manage your scheduled consultations, service filings, and compliance documents.
         </p>
 
-        {statusMsg && (
-          <p style={{ color: "#B91C1C", background: "#FEE2E2", padding: "0.7rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.88rem" }}>
-            {statusMsg}
-          </p>
+        {errorMsg && (
+          <div style={{ background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", padding: "0.75rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.86rem", fontWeight: 600 }}>
+            {errorMsg}
+          </div>
         )}
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div>
-            <label className="form-label">Email Address</label>
+            <label className="form-label">Email Address *</label>
             <input
               type="email"
               required
-              className="form-input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="founder@company.ng"
-            />
-          </div>
-
-          <div>
-            <label className="form-label">Password</label>
-            <input
-              type="password"
-              required
+              placeholder="chidinma@company.com"
               className="form-input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
             />
           </div>
 
-          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.4rem" }}>
-            {loading ? "Signing In..." : "Sign In to Ashcombe"}
+          <PasswordField
+            label="Password *"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••"
+          />
+
+          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.35rem" }}>
+            {loading ? "Signing In..." : "Sign In to Client Portal"}
           </button>
         </form>
 
-        <p style={{ marginTop: "1.25rem", textAlign: "center", fontSize: "0.9rem" }}>
-          New business client? <Link to="/register" style={{ color: "#315E9B", fontWeight: 700 }}>Create Your Ashcombe Account</Link>
+        <p style={{ marginTop: "1.25rem", textAlign: "center", fontSize: "0.9rem", color: "#475569" }}>
+          New to Corporate Buddy?{" "}
+          <Link to="/register" style={{ color: "#ea580c", fontWeight: 700 }}>
+            Create Client Account
+          </Link>
         </p>
       </div>
     </div>
   );
 }
 
-// 2. Public Client Registration (/register)
+// ============================================================================
+// 2. PUBLIC CLIENT REGISTRATION (/register)
+// ============================================================================
 export function Register() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setStatusMsg("");
+    setErrorMsg("");
 
     try {
       const res = await fetch(`${API_BASE_URL}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName, email, password, role: "client" })
+        body: JSON.stringify({
+          fullName: fullName.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+          role: "client"
+        })
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setStatusMsg(data.message || "Registration failed.");
+        setErrorMsg(data.message || "Registration failed.");
         setLoading(false);
         return;
       }
 
-      localStorage.setItem("ashcombe_token", data.token);
-      localStorage.setItem("ashcombe_user", JSON.stringify(data.user));
+      localStorage.setItem("cb_token", data.token);
+      localStorage.setItem("cb_user", JSON.stringify(data.user));
       navigate("/client-dashboard");
-    } catch (err) {
-      setStatusMsg("Unable to reach the Ashcombe server right now. Please try again shortly.");
+    } catch {
+      setErrorMsg("Unable to connect to Corporate Buddy server. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="container" style={{ maxWidth: "480px", padding: "4rem 1rem", minHeight: "75vh" }}>
-      <div className="card">
-        <span className="card-tag">Queen Corporate Services Ltd</span>
-        <h2 style={{ marginBottom: "0.5rem" }}>Create Your Ashcombe Business Account</h2>
-        <p style={{ color: "#5A687D", marginBottom: "1.5rem", fontSize: "0.94rem" }}>
-          Set up your workspace in minutes to request services, book consultations, and organize your company records in one secure place.
+    <div className="container" style={{ maxWidth: "470px", padding: "4rem 1.25rem", minHeight: "75vh" }}>
+      <div className="form-card" style={{ borderTop: "5px solid #c8a96b" }}>
+        <span className="badge">CLIENT ONBOARDING</span>
+        <h1 style={{ fontSize: "1.65rem", marginTop: "0.45rem", marginBottom: "0.35rem" }}>Create Your Account</h1>
+        <p style={{ color: "#64748b", fontSize: "0.92rem", marginBottom: "1.5rem" }}>
+          Register to book corporate advisory sessions, track CAC filings, and store compliance records securely.
         </p>
 
-        {statusMsg && (
-          <p style={{ color: "#B91C1C", background: "#FEE2E2", padding: "0.7rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.88rem" }}>
-            {statusMsg}
-          </p>
+        {errorMsg && (
+          <div style={{ background: "#fef2f2", color: "#b91c1c", border: "1px solid #fecaca", padding: "0.75rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.86rem", fontWeight: 600 }}>
+            {errorMsg}
+          </div>
         )}
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
           <div>
-            <label className="form-label">Full Legal Name</label>
+            <label className="form-label">Full Name *</label>
             <input
               type="text"
               required
-              className="form-input"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="Uchedu Chidinma Esther"
+              placeholder="Chidinma Okeke"
+              className="form-input"
             />
           </div>
 
           <div>
-            <label className="form-label">Email Address</label>
+            <label className="form-label">Email Address *</label>
             <input
               type="email"
               required
-              className="form-input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="founder@company.ng"
+              placeholder="chidinma@company.com"
+              className="form-input"
             />
           </div>
 
           <div>
-            <label className="form-label">Password</label>
+            <label className="form-label">Phone / WhatsApp Number *</label>
             <input
-              type="password"
+              type="tel"
               required
-              minLength={6}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="0803 000 0000"
               className="form-input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="At least 6 characters"
             />
           </div>
 
-          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.4rem" }}>
-            {loading ? "Creating Workspace..." : "Create Ashcombe Account"}
+          <PasswordField
+            label="Password *"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Minimum 6 characters"
+            minLength={6}
+          />
+
+          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.35rem" }}>
+            {loading ? "Creating Account..." : "Create Client Account"}
           </button>
         </form>
 
-        <div className="ndpa-box">
-          Your personal identification and corporate records are encrypted, stored privately, and processed strictly in compliance with the Nigeria Data Protection Act (NDPA).
-        </div>
-
-        <p style={{ marginTop: "1.25rem", textAlign: "center", fontSize: "0.9rem" }}>
-          Already have an account? <Link to="/login" style={{ color: "#315E9B", fontWeight: 700 }}>Sign In</Link>
+        <p style={{ marginTop: "1.25rem", textAlign: "center", fontSize: "0.9rem", color: "#475569" }}>
+          Already have an account?{" "}
+          <Link to="/login" style={{ color: "#ea580c", fontWeight: 700 }}>
+            Sign In
+          </Link>
         </p>
       </div>
     </div>
   );
 }
 
-// 3. PRIVATE EXECUTIVE & STAFF ADMIN PORTAL (/admin-login)
+// ============================================================================
+// 3. PRIVATE EXECUTIVE ADMIN & LEAD CONSULTANT LOGIN (/admin-login)
+// ============================================================================
 export function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [statusMsg, setStatusMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
-  const handleAdminSubmit = async (e) => {
+  const handleStaffLogin = async (e) => {
     e.preventDefault();
     setLoading(true);
-    setStatusMsg("");
+    setErrorMsg("");
 
-    // Check Sub-Admin / Customer Support / Consultant accounts created in Staff & Roles
-    const onboardedStaff = JSON.parse(localStorage.getItem("ashcombe_staff") || "[]");
-    const matchedStaff = onboardedStaff.find(
-      (st) =>
-        st.email?.toLowerCase() === email.trim().toLowerCase() &&
-        st.tempPassword &&
-        st.tempPassword === password
-    );
-
-    if (matchedStaff) {
-      if (matchedStaff.active === false) {
-        setStatusMsg("This staff account has been deactivated by Super Admin.");
-        setLoading(false);
-        return;
-      }
-
-      const staffSession = {
-        id: matchedStaff.id,
-        fullName: matchedStaff.fullName,
-        email: matchedStaff.email,
-        role: "admin",
-        staffRole: matchedStaff.role,
-        specialty: matchedStaff.specialty
-      };
-
-      localStorage.setItem("ashcombe_token", `staff-session-${matchedStaff.id}`);
-      localStorage.setItem("ashcombe_user", JSON.stringify(staffSession));
-
-      const existingLogs = JSON.parse(localStorage.getItem("ashcombe_activity") || "[]");
-      const logEntry = {
-        id: Date.now(),
-        text: `${matchedStaff.fullName} (${matchedStaff.role}) signed in to QCS Control Centre`,
-        time: new Date().toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" }) + " WAT"
-      };
-      localStorage.setItem("ashcombe_activity", JSON.stringify([logEntry, ...existingLogs.slice(0, 29)]));
-
-      setLoading(false);
-      navigate("/admin-dashboard");
-      return;
-    }
-
-    // Otherwise check Super Admin in MySQL backend
     try {
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password, role: "admin" })
+        body: JSON.stringify({ email: email.trim(), password })
       });
 
       const data = await res.json();
       if (!res.ok) {
-        setStatusMsg(data.message || "Invalid QCS administrator or staff credentials.");
+        setErrorMsg(data.message || "Invalid staff credentials.");
         setLoading(false);
         return;
       }
 
-      localStorage.setItem("ashcombe_token", data.token);
-      localStorage.setItem("ashcombe_user", JSON.stringify({ ...data.user, staffRole: "Super Admin" }));
-      navigate("/admin-dashboard");
-    } catch (err) {
-      setStatusMsg("Unable to reach the Ashcombe server right now.");
+      if (data.user.role !== "admin" && data.user.role !== "consultant") {
+        setErrorMsg("Access Denied: This private portal is strictly for QCS Consultants & Administrators.");
+        setLoading(false);
+        return;
+      }
+
+      localStorage.setItem("cb_token", data.token);
+      localStorage.setItem("cb_user", JSON.stringify(data.user));
+
+      if (data.user.role === "admin") {
+        navigate("/admin-dashboard");
+      } else {
+        navigate("/consultant-dashboard");
+      }
+    } catch {
+      setErrorMsg("Unable to connect to Corporate Buddy server. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="container" style={{ maxWidth: "460px", padding: "4rem 1rem", minHeight: "75vh" }}>
-      <div className="card" style={{ border: "2px solid #10243A", boxShadow: "0 16px 32px rgba(16,36,58,0.12)" }}>
-        <span className="card-tag" style={{ background: "#C8A96B", color: "#10243A" }}>
-          PRIVATE QCS EXECUTIVE & STAFF PORTAL
-        </span>
-        <h2 style={{ marginTop: "0.4rem", marginBottom: "0.5rem" }}>Ashcombe by QCS Admin</h2>
-        <p style={{ color: "#5A687D", marginBottom: "1.5rem", fontSize: "0.92rem" }}>
-          Restricted access for authorized Queen Corporate Services Ltd administrators, consultants, and support officers.
+    <div
+      style={{
+        minHeight: "100vh",
+        background: "linear-gradient(135deg, #07192c 0%, #0f2942 55%, #163759 100%)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "2rem 1rem"
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: "460px",
+          background: "#ffffff",
+          borderRadius: "20px",
+          padding: "2.5rem 2.25rem",
+          boxShadow: "0 25px 60px rgba(0, 0, 0, 0.35)",
+          borderTop: "5px solid #c8a96b"
+        }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
+          <div
+            style={{
+              width: "42px",
+              height: "42px",
+              borderRadius: "10px",
+              background: "#0a2540",
+              color: "#c8a96b",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontWeight: 800,
+              fontSize: "1.2rem"
+            }}
+          >
+            Q
+          </div>
+          <div>
+            <div style={{ fontSize: "0.72rem", fontWeight: 800, letterSpacing: "0.1em", color: "#b48a3e", textTransform: "uppercase" }}>
+              Private Executive Gateway
+            </div>
+            <div style={{ fontSize: "1.05rem", fontWeight: 800, color: "#0a2540" }}>
+              Queen Corporate Services Ltd
+            </div>
+          </div>
+        </div>
+
+        <h1 style={{ fontSize: "1.6rem", color: "#0a2540", marginBottom: "0.35rem" }}>
+          Admin &amp; Consultant Sign In
+        </h1>
+        <p style={{ color: "#64748b", fontSize: "0.9rem", marginBottom: "1.5rem" }}>
+          Sign in with your authorized QCS Executive Admin or Lead Consultant credentials to manage appointments, approvals, and client operations.
         </p>
 
-        {statusMsg && (
-          <p style={{ color: "#B91C1C", background: "#FEE2E2", padding: "0.7rem", borderRadius: "8px", marginBottom: "1rem", fontSize: "0.88rem" }}>
-            {statusMsg}
-          </p>
+        {errorMsg && (
+          <div
+            style={{
+              background: "#fef2f2",
+              color: "#b91c1c",
+              border: "1px solid #fecaca",
+              padding: "0.75rem 0.95rem",
+              borderRadius: "10px",
+              fontSize: "0.86rem",
+              fontWeight: 600,
+              marginBottom: "1.25rem"
+            }}
+          >
+            {errorMsg}
+          </div>
         )}
 
-        <form onSubmit={handleAdminSubmit} style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <form onSubmit={handleStaffLogin} style={{ display: "flex", flexDirection: "column", gap: "1.1rem" }}>
           <div>
-            <label className="form-label">QCS Staff / Admin Email</label>
+            <label style={{ display: "block", fontWeight: 700, fontSize: "0.85rem", color: "#1e293b", marginBottom: "0.35rem" }}>
+              Official Work Email *
+            </label>
             <input
               type="email"
               required
-              className="form-input"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="queen@ashcombebyqcs.com"
-            />
-          </div>
-
-          <div>
-            <label className="form-label">Password</label>
-            <input
-              type="password"
-              required
+              placeholder="name@queencorporate.ng"
               className="form-input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
             />
           </div>
 
-          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.4rem" }}>
-            {loading ? "Verifying..." : "Enter QCS Control Centre"}
+          <PasswordField
+            label="Security Password *"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="••••••••••••"
+          />
+
+          <button
+            type="submit"
+            disabled={loading}
+            style={{
+              marginTop: "0.35rem",
+              width: "100%",
+              padding: "0.88rem",
+              borderRadius: "10px",
+              border: "none",
+              background: "#0a2540",
+              color: "#ffffff",
+              fontWeight: 700,
+              fontSize: "0.96rem",
+              cursor: "pointer",
+              boxShadow: "0 10px 24px rgba(10, 37, 64, 0.22)"
+            }}
+          >
+            {loading ? "Authenticating Session..." : "Access Control Centre →"}
           </button>
         </form>
+
+        <div
+          style={{
+            marginTop: "1.5rem",
+            paddingTop: "1rem",
+            borderTop: "1px solid #e2e8f0",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            fontSize: "0.82rem",
+            color: "#64748b"
+          }}
+        >
+          <span>Role-Verified Access</span>
+          <Link to="/" style={{ color: "#0a2540", fontWeight: 700, textDecoration: "none" }}>
+            ← Return to Public Site
+          </Link>
+        </div>
       </div>
     </div>
   );
