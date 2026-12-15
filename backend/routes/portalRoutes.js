@@ -5,6 +5,33 @@ const { sendAlertEmail } = require("../config/mailer");
 
 const router = express.Router();
 
+// Ensure consultations & provider_blocked_slots tables/columns exist safely
+async function ensureBookingSchema() {
+  await db.query(`
+    CREATE TABLE IF NOT EXISTS provider_blocked_slots (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      advisor_name VARCHAR(150) DEFAULT 'All Advisors',
+      slot_date VARCHAR(50) NOT NULL,
+      slot_time VARCHAR(80) NOT NULL,
+      reason VARCHAR(255) DEFAULT 'Unavailable',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
+  try {
+    const [cols] = await db.query("SHOW COLUMNS FROM consultations");
+    const colNames = cols.map((c) => c.Field);
+    if (!colNames.includes("status")) {
+      await db.query("ALTER TABLE consultations ADD COLUMN status VARCHAR(50) DEFAULT 'Confirmed'");
+    }
+    if (!colNames.includes("advisor_name")) {
+      await db.query("ALTER TABLE consultations ADD COLUMN advisor_name VARCHAR(150) DEFAULT 'Queen Corporate Advisor'");
+    }
+  } catch {
+    // Table will be handled by existing schema
+  }
+}
+
 // POST /api/inquiries (Public Contact Us & Support Forms + Live Gmail Alert)
 router.post("/inquiries", async (req, res) => {
   try {
@@ -18,7 +45,6 @@ router.post("/inquiries", async (req, res) => {
       [fullName || "Website Visitor", email, subject, message, inquiryType || "contact"]
     );
 
-    // Send instant Gmail alert to Coach Queen
     await sendAlertEmail({
       subject: `[Corporate Buddy ${(inquiryType || "contact").toUpperCase()}] ${subject}`,
       html: `
@@ -48,9 +74,81 @@ router.get("/inquiries", verifyToken, authorizeRoles("consultant", "admin"), asy
   }
 });
 
-// POST /api/consultations (Book a Consultation + Live Gmail Alert)
+// ============================================================================
+// PROVIDER AVAILABILITY & BLOCKED SLOTS MANAGEMENT (Project 3 Requirement)
+// ============================================================================
+
+// GET /api/availability?date=YYYY-MM-DD (Public check of booked & blocked slots)
+router.get("/availability", async (req, res) => {
+  try {
+    await ensureBookingSchema();
+    const { date } = req.query;
+
+    const bookedQuery = date
+      ? "SELECT slot_date, slot_time, advisor_name FROM consultations WHERE slot_date = ? AND COALESCE(status, 'Confirmed') != 'Cancelled'"
+      : "SELECT slot_date, slot_time, advisor_name FROM consultations WHERE COALESCE(status, 'Confirmed') != 'Cancelled'";
+    const blockedQuery = date
+      ? "SELECT * FROM provider_blocked_slots WHERE slot_date = ? ORDER BY slot_date ASC, slot_time ASC"
+      : "SELECT * FROM provider_blocked_slots ORDER BY slot_date ASC, slot_time ASC";
+
+    const [bookedRows] = date ? await db.query(bookedQuery, [date]) : await db.query(bookedQuery);
+    const [blockedRows] = date ? await db.query(blockedQuery, [date]) : await db.query(blockedQuery);
+
+    res.json({
+      bookedSlots: bookedRows,
+      blockedSlots: blockedRows
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to load availability slots.", error: error.message });
+  }
+});
+
+// POST /api/availability/block (Consultant/Provider or Admin blocks an unavailable date/time slot)
+router.post("/availability/block", verifyToken, authorizeRoles("consultant", "admin"), async (req, res) => {
+  try {
+    await ensureBookingSchema();
+    const { advisorName, slotDate, slotTime, reason } = req.body;
+    if (!slotDate || !slotTime) {
+      return res.status(400).json({ message: "Date and time slot are required." });
+    }
+
+    const [result] = await db.query(
+      "INSERT INTO provider_blocked_slots (advisor_name, slot_date, slot_time, reason) VALUES (?, ?, ?, ?)",
+      [advisorName || req.user.fullName || "All Advisors", slotDate, slotTime, reason || "Provider Unavailable"]
+    );
+
+    res.status(201).json({
+      id: result.insertId,
+      advisor_name: advisorName || req.user.fullName || "All Advisors",
+      slot_date: slotDate,
+      slot_time: slotTime,
+      reason: reason || "Provider Unavailable",
+      message: "Time slot marked unavailable."
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to block time slot.", error: error.message });
+  }
+});
+
+// DELETE /api/availability/block/:id (Re-open a previously blocked slot)
+router.delete("/availability/block/:id", verifyToken, authorizeRoles("consultant", "admin"), async (req, res) => {
+  try {
+    await ensureBookingSchema();
+    await db.query("DELETE FROM provider_blocked_slots WHERE id = ?", [req.params.id]);
+    res.json({ message: "Time slot re-opened for bookings." });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to re-open slot.", error: error.message });
+  }
+});
+
+// ============================================================================
+// CONSULTATION APPOINTMENTS & CONFLICT PREVENTION (Project 3 Requirement)
+// ============================================================================
+
+// POST /api/consultations (Book a Consultation with Double-Booking Conflict Prevention)
 router.post("/consultations", async (req, res) => {
   try {
+    await ensureBookingSchema();
     const {
       clientId,
       clientName,
@@ -59,6 +157,7 @@ router.post("/consultations", async (req, res) => {
       businessName,
       businessType,
       category,
+      advisorName,
       meetingFormat,
       slotDate,
       slotTime,
@@ -70,12 +169,42 @@ router.post("/consultations", async (req, res) => {
       return res.status(400).json({ message: "Please complete all required booking fields." });
     }
 
+    const selectedAdvisor = advisorName || "Queen Corporate Advisor";
+
+    // 1. Check if Provider blocked this date/time slot
+    const [blocked] = await db.query(
+      `SELECT id, reason FROM provider_blocked_slots
+       WHERE slot_date = ? AND (slot_time = ? OR slot_time = 'Full Day')
+       AND (advisor_name = 'All Advisors' OR advisor_name = ?)
+       LIMIT 1`,
+      [slotDate, slotTime, selectedAdvisor]
+    );
+    if (blocked.length > 0) {
+      return res.status(409).json({
+        message: `Unavailable Slot: ${selectedAdvisor} is unavailable on ${slotDate} (${slotTime}). Reason: ${blocked[0].reason}. Please pick another window.`
+      });
+    }
+
+    // 2. Strict Double-Booking Conflict Prevention (409 Conflict)
+    const [conflicts] = await db.query(
+      `SELECT id, booking_reference FROM consultations
+       WHERE slot_date = ? AND slot_time = ?
+       AND COALESCE(status, 'Confirmed') != 'Cancelled'
+       LIMIT 1`,
+      [slotDate, slotTime]
+    );
+    if (conflicts.length > 0) {
+      return res.status(409).json({
+        message: `Double-Booking Prevented: The ${slotTime} window on ${slotDate} is already reserved (${conflicts[0].booking_reference}). Please select another time slot.`
+      });
+    }
+
     const bookingReference = "QCS-" + Math.floor(100000 + Math.random() * 900000);
 
     await db.query(
       `INSERT INTO consultations 
-      (booking_reference, client_id, client_name, client_email, client_phone, business_name, business_type, category, meeting_format, slot_date, slot_time, fee, notes)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (booking_reference, client_id, client_name, client_email, client_phone, business_name, business_type, category, advisor_name, meeting_format, slot_date, slot_time, fee, notes, status)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed')`,
       [
         bookingReference,
         clientId || null,
@@ -85,6 +214,7 @@ router.post("/consultations", async (req, res) => {
         businessName || "",
         businessType || "",
         category,
+        selectedAdvisor,
         meetingFormat || "Google Meet (Video)",
         slotDate,
         slotTime,
@@ -93,24 +223,26 @@ router.post("/consultations", async (req, res) => {
       ]
     );
 
-    // Send instant Gmail alert for new consultation booking
     await sendAlertEmail({
       subject: `[New Consultation ${bookingReference}] ${clientName} — ${category}`,
       html: `
         <div style="font-family: Arial, sans-serif; padding: 16px; border: 1px solid #e2e8f0; border-radius: 8px;">
           <h2 style="color: #0a2540;">New Consultation Booked (${bookingReference})</h2>
           <p><strong>Client:</strong> ${clientName} (${clientEmail} | ${clientPhone})</p>
+          <p><strong>Advisor:</strong> ${selectedAdvisor}</p>
           <p><strong>Entity:</strong> ${businessName || "Not provided"} (${businessType || "N/A"})</p>
           <p><strong>Topic:</strong> ${category}</p>
           <p><strong>Schedule:</strong> ${slotDate} at ${slotTime} (${meetingFormat})</p>
+          <p><strong>Fee:</strong> ₦${Number(fee || 0).toLocaleString()}</p>
           <p><strong>Notes:</strong> ${notes}</p>
         </div>
       `
     });
 
     res.status(201).json({
-      message: "Consultation booked successfully!",
-      bookingReference
+      message: "Consultation booked and confirmed!",
+      bookingReference,
+      status: "Confirmed"
     });
   } catch (error) {
     res.status(500).json({ message: "Failed to book consultation.", error: error.message });
@@ -120,6 +252,7 @@ router.post("/consultations", async (req, res) => {
 // GET /api/consultations
 router.get("/consultations", verifyToken, async (req, res) => {
   try {
+    await ensureBookingSchema();
     if (req.user.role === "admin" || req.user.role === "consultant") {
       const [rows] = await db.query("SELECT * FROM consultations ORDER BY created_at DESC");
       return res.json(rows);
@@ -135,11 +268,72 @@ router.get("/consultations", verifyToken, async (req, res) => {
   }
 });
 
-// DELETE /api/consultations/:id
+// PATCH /api/consultations/:id/status (Customer Self-Service Cancel/Reschedule OR Provider Status Update)
+router.patch("/consultations/:id/status", verifyToken, async (req, res) => {
+  try {
+    await ensureBookingSchema();
+    const { status, slotDate, slotTime } = req.body;
+    const allowedStatuses = ["Confirmed", "Rescheduled", "Completed", "Cancelled"];
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({ message: "Invalid booking status." });
+    }
+
+    const [existingRows] = await db.query("SELECT * FROM consultations WHERE id = ?", [req.params.id]);
+    const booking = existingRows[0];
+    if (!booking) {
+      return res.status(404).json({ message: "Booking not found." });
+    }
+
+    // Customers may only modify their own booking
+    const isStaff = req.user.role === "admin" || req.user.role === "consultant";
+    const isOwner =
+      Number(booking.client_id) === Number(req.user.id) ||
+      (booking.client_email || "").toLowerCase() === (req.user.email || "").toLowerCase();
+
+    if (!isStaff && !isOwner) {
+      return res.status(403).json({ message: "You are not authorized to modify this booking." });
+    }
+
+    // If rescheduling to a new date/time, run double-booking check first
+    if (status === "Rescheduled" && slotDate && slotTime) {
+      const [conflicts] = await db.query(
+        `SELECT id FROM consultations
+         WHERE id != ? AND slot_date = ? AND slot_time = ?
+         AND COALESCE(status, 'Confirmed') != 'Cancelled'
+         LIMIT 1`,
+        [req.params.id, slotDate, slotTime]
+      );
+      if (conflicts.length > 0) {
+        return res.status(409).json({
+          message: `Cannot reschedule: ${slotTime} on ${slotDate} is already booked.`
+        });
+      }
+
+      await db.query(
+        "UPDATE consultations SET status = 'Rescheduled', slot_date = ?, slot_time = ? WHERE id = ?",
+        [slotDate, slotTime, req.params.id]
+      );
+      return res.json({ message: `Appointment rescheduled to ${slotDate} (${slotTime}).` });
+    }
+
+    await db.query("UPDATE consultations SET status = ? WHERE id = ?", [status, req.params.id]);
+    res.json({
+      message:
+        status === "Cancelled"
+          ? "Appointment cancelled and time slot released."
+          : `Appointment marked as ${status}.`
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to update booking status.", error: error.message });
+  }
+});
+
+// DELETE /api/consultations/:id (Soft-cancel or remove record)
 router.delete("/consultations/:id", verifyToken, async (req, res) => {
   try {
-    await db.query("DELETE FROM consultations WHERE id = ?", [req.params.id]);
-    res.json({ message: "Consultation cancelled." });
+    await ensureBookingSchema();
+    await db.query("UPDATE consultations SET status = 'Cancelled' WHERE id = ?", [req.params.id]);
+    res.json({ message: "Consultation cancelled and time slot released." });
   } catch (error) {
     res.status(500).json({ message: "Failed to cancel consultation.", error: error.message });
   }

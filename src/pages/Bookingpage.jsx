@@ -1,21 +1,42 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import { API_BASE_URL } from "../api";
 
-const defaultCategories = [
-  { id: 1, title: "Free 15-Minute Discovery & Compliance Check", fee: 0 },
-  { id: 2, title: "CAC Business Name / LLC / NGO Incorporation Strategy", fee: 15000 },
-  { id: 3, title: "Post-Incorporation, Annual Returns & Status Audit", fee: 20000 },
-  { id: 4, title: "FIRS / LIRS Tax Registration, TCC & TaxPro Max Advisory", fee: 25000 },
-  { id: 5, title: "EFCC SCUML Certification & DNFBP Compliance Review", fee: 25000 },
-  { id: 6, title: "Trademark & Intellectual Property Protection Session", fee: 20000 }
+// Verified Service Providers / Advisors (Project 3: Provider Profiles)
+const advisorProfiles = [
+  {
+    id: "adv-1",
+    name: "Uchedu Chidimma Esther, SICBC",
+    title: "Principal Corporate & CAC Compliance Consultant",
+    specialty: "CAC Incorporation, Annual Returns, SCUML & Corporate Governance",
+    experience: "8+ Years Advisory Experience"
+  },
+  {
+    id: "adv-2",
+    name: "Barr. Chukwuma Nwosu, LL.M",
+    title: "Senior Tax, IP & Regulatory Compliance Advisor",
+    specialty: "FIRS/LIRS Tax Advisory, TCC, Trademark & NGO Trustees",
+    experience: "6+ Years Corporate Legal Practice"
+  }
 ];
 
-const availabilitySlots = [
-  { date: "Monday, 8 Dec 2026", times: ["10:00 AM", "12:00 PM", "2:30 PM", "4:00 PM"] },
-  { date: "Wednesday, 10 Dec 2026", times: ["10:00 AM", "1:00 PM", "3:00 PM"] },
-  { date: "Friday, 12 Dec 2026", times: ["11:00 AM", "2:00 PM", "4:30 PM"] },
-  { date: "Monday, 15 Dec 2026", times: ["10:00 AM", "12:30 PM", "3:00 PM"] }
+const defaultCategories = [
+  { id: 1, title: "Free 15-Minute Discovery & Compliance Check", duration: "15 mins", fee: 0 },
+  { id: 2, title: "CAC Business Name / LLC / NGO Incorporation Strategy", duration: "45 mins", fee: 15000 },
+  { id: 3, title: "Post-Incorporation, Annual Returns & Status Audit", duration: "45 mins", fee: 20000 },
+  { id: 4, title: "FIRS / LIRS Tax Registration, TCC & TaxPro Max Advisory", duration: "60 mins", fee: 25000 },
+  { id: 5, title: "EFCC SCUML Certification & DNFBP Compliance Review", duration: "60 mins", fee: 25000 },
+  { id: 6, title: "Trademark & Intellectual Property Protection Session", duration: "45 mins", fee: 20000 }
+];
+
+const standardTimeWindows = ["10:00 AM", "12:00 PM", "2:00 PM", "4:00 PM"];
+
+const upcomingDates = [
+  "Wednesday, 16 Dec 2026",
+  "Friday, 18 Dec 2026",
+  "Monday, 21 Dec 2026",
+  "Wednesday, 23 Dec 2026",
+  "Monday, 28 Dec 2026"
 ];
 
 export default function BookingPage() {
@@ -24,25 +45,81 @@ export default function BookingPage() {
   const savedUser = JSON.parse(localStorage.getItem("cb_user") || "null");
   const isStaff = savedUser?.role === "consultant" || savedUser?.role === "admin";
 
+  const [advisorName, setAdvisorName] = useState(advisorProfiles[0].name);
   const [category, setCategory] = useState(initialService);
   const [meetingFormat, setMeetingFormat] = useState("Google Meet (Video)");
-  const [slotDate, setSlotDate] = useState(availabilitySlots[0].date);
-  const [slotTime, setSlotTime] = useState(availabilitySlots[0].times[0]);
+  const [slotDate, setSlotDate] = useState(upcomingDates[0]);
+  const [slotTime, setSlotTime] = useState(standardTimeWindows[0]);
   const [fullName, setFullName] = useState(savedUser?.fullName || "");
   const [email, setEmail] = useState(savedUser?.email || "");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(savedUser?.phone || "");
   const [businessName, setBusinessName] = useState("");
   const [businessType, setBusinessType] = useState("Limited Liability Company (LLC)");
   const [notes, setNotes] = useState("");
   const [bookingRef, setBookingRef] = useState("");
+  const [errorBanner, setErrorBanner] = useState("");
   const [loading, setLoading] = useState(false);
 
-  const selectedSlotObj = availabilitySlots.find((s) => s.date === slotDate) || availabilitySlots[0];
+  // Live booked & provider-blocked slots from Aiven MySQL
+  const [bookedSlots, setBookedSlots] = useState([]);
+  const [blockedSlots, setBlockedSlots] = useState([]);
+
+  const fetchAvailability = async (dateToCheck) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/availability?date=${encodeURIComponent(dateToCheck)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setBookedSlots(data.bookedSlots || []);
+        setBlockedSlots(data.blockedSlots || []);
+      }
+    } catch {
+      // Non-blocking fallback
+    }
+  };
+
+  useEffect(() => {
+    fetchAvailability(slotDate);
+  }, [slotDate]);
+
+  // Check whether a given time window on slotDate is already booked or blocked by provider
+  const getSlotStatus = (timeLabel) => {
+    const isBooked = bookedSlots.some(
+      (b) => b.slot_date === slotDate && b.slot_time === timeLabel
+    );
+    if (isBooked) return { unavailable: true, label: "Booked" };
+
+    const blockedItem = blockedSlots.find(
+      (bl) =>
+        bl.slot_date === slotDate &&
+        (bl.slot_time === timeLabel || bl.slot_time === "Full Day") &&
+        (bl.advisor_name === "All Advisors" || bl.advisor_name === advisorName)
+    );
+    if (blockedItem) return { unavailable: true, label: "Unavailable" };
+
+    return { unavailable: false, label: "Open" };
+  };
+
+  // Automatically shift selected slotTime to the first open slot when date/advisor changes
+  useEffect(() => {
+    if (getSlotStatus(slotTime).unavailable) {
+      const firstOpen = standardTimeWindows.find((t) => !getSlotStatus(t).unavailable);
+      if (firstOpen) setSlotTime(firstOpen);
+    }
+  }, [bookedSlots, blockedSlots, advisorName]);
+
   const selectedCatObj = defaultCategories.find((c) => c.title === category) || defaultCategories[0];
+  const selectedAdvisorObj = advisorProfiles.find((a) => a.name === advisorName) || advisorProfiles[0];
 
   const handleConfirmBooking = async (e) => {
     e.preventDefault();
     if (isStaff) return;
+    setErrorBanner("");
+
+    if (getSlotStatus(slotTime).unavailable) {
+      setErrorBanner(`The ${slotTime} slot on ${slotDate} is unavailable. Please select an open window.`);
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -57,6 +134,7 @@ export default function BookingPage() {
           businessName,
           businessType,
           category,
+          advisorName,
           meetingFormat,
           slotDate,
           slotTime,
@@ -67,14 +145,16 @@ export default function BookingPage() {
 
       const data = await response.json();
       if (!response.ok) {
-        alert(data.message || "Could not save booking.");
+        setErrorBanner(data.message || "Could not save booking. Please choose another slot.");
+        await fetchAvailability(slotDate);
         setLoading(false);
         return;
       }
 
       setBookingRef(data.bookingReference);
-    } catch (err) {
-      alert("Server connection error. Ensure backend is running on port 5000.");
+      await fetchAvailability(slotDate);
+    } catch {
+      setErrorBanner("Server connection error. Please check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -84,16 +164,15 @@ export default function BookingPage() {
     <main>
       <section className="hero" style={{ padding: "3.25rem 0" }}>
         <div className="container">
-          <span className="hero-pill">APPOINTMENT SCHEDULING</span>
+          <span className="hero-pill">APPOINTMENT SCHEDULING & REAL-TIME AVAILABILITY</span>
           <h1 style={{ marginTop: "0.85rem" }}>Book a Corporate Consultation</h1>
           <p>
-            Select a consultation category, choose your preferred date & time slot with{" "}
-            <strong>Uchedu Chidimma Esther, SICBC</strong>, and receive instant confirmation.
+            Select your verified advisor, choose a service package & transparent fee, and reserve an open time window with instant conflict-free confirmation.
           </p>
         </div>
       </section>
 
-      <section className="container" style={{ padding: "3.5rem 1.25rem", maxWidth: "820px" }}>
+      <section className="container" style={{ padding: "3.5rem 1.25rem", maxWidth: "860px" }}>
         {isStaff ? (
           <div className="form-card" style={{ textAlign: "center", borderTop: "5px solid #f97316" }}>
             <span className="badge">STAFF ACCOUNT DETECTED</span>
@@ -109,29 +188,80 @@ export default function BookingPage() {
           <div className="form-card" style={{ textAlign: "center", borderTop: "5px solid #16a34a" }}>
             <span className="badge">CONFIRMED & SAVED TO DATABASE</span>
             <h2 style={{ marginTop: "0.75rem" }}>Consultation Confirmed!</h2>
-            <p style={{ color: "#475569", margin: "0.65rem auto 1.25rem", maxWidth: "560px" }}>
-              Your appointment reference is <strong>{bookingRef}</strong>. We have saved your booking for{" "}
+            <p style={{ color: "#475569", margin: "0.65rem auto 1.25rem", maxWidth: "580px" }}>
+              Your appointment reference is <strong>{bookingRef}</strong> with <strong>{advisorName}</strong> for{" "}
               <strong>{slotDate}</strong> at <strong>{slotTime}</strong> ({meetingFormat}).
             </p>
             <div style={{ display: "flex", justifyContent: "center", gap: "1rem", flexWrap: "wrap" }}>
               <Link to="/client-dashboard" className="btn-primary">
-                Go to Client Portal
+                View in Client Portal
               </Link>
-              <button className="btn-outline" onClick={() => setBookingRef("")}>
+              <button
+                type="button"
+                className="btn-outline"
+                onClick={() => {
+                  setBookingRef("");
+                  fetchAvailability(slotDate);
+                }}
+              >
                 Book Another Session
               </button>
             </div>
           </div>
         ) : (
-          <form onSubmit={handleConfirmBooking} className="form-card" style={{ display: "flex", flexDirection: "column", gap: "1.2rem" }}>
-            <h2>1. Consultation Topic & Format</h2>
+          <form onSubmit={handleConfirmBooking} className="form-card" style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
+            {errorBanner && (
+              <div
+                style={{
+                  background: "#fef2f2",
+                  color: "#b91c1c",
+                  border: "1px solid #fca5a5",
+                  padding: "0.85rem 1rem",
+                  borderRadius: "10px",
+                  fontWeight: 600,
+                  fontSize: "0.9rem"
+                }}
+              >
+                ⚠️ {errorBanner}
+              </div>
+            )}
+
+            <h2>1. Select Verified Service Provider (Advisor)</h2>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: "0.9rem" }}>
+              {advisorProfiles.map((adv) => {
+                const selected = advisorName === adv.name;
+                return (
+                  <div
+                    key={adv.id}
+                    onClick={() => setAdvisorName(adv.name)}
+                    style={{
+                      padding: "1rem",
+                      borderRadius: "12px",
+                      border: selected ? "2px solid #0a2540" : "1px solid #cbd5e1",
+                      background: selected ? "#f8fafc" : "#ffffff",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                      <span className="badge">{selected ? "SELECTED ADVISOR" : "AVAILABLE PROVIDER"}</span>
+                      <span style={{ fontSize: "0.75rem", color: "#64748b", fontWeight: 600 }}>{adv.experience}</span>
+                    </div>
+                    <h4 style={{ marginTop: "0.45rem", color: "#0a2540" }}>{adv.name}</h4>
+                    <div style={{ fontSize: "0.82rem", fontWeight: 600, color: "#ea580c", marginTop: "0.15rem" }}>{adv.title}</div>
+                    <p style={{ fontSize: "0.8rem", color: "#475569", marginTop: "0.35rem" }}>{adv.specialty}</p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <h2 style={{ marginTop: "0.5rem" }}>2. Service Package, Pricing & Availability Slot</h2>
 
             <div>
-              <label className="form-label">Select Consultation Category *</label>
+              <label className="form-label">Select Consultation Service & Transparent Fee *</label>
               <select value={category} onChange={(e) => setCategory(e.target.value)} className="form-input">
                 {defaultCategories.map((cat) => (
                   <option key={cat.id} value={cat.title}>
-                    {cat.title} ({cat.fee === 0 ? "Free Discovery" : `₦${cat.fee.toLocaleString()}`})
+                    {cat.title} — {cat.duration} ({cat.fee === 0 ? "Free Discovery" : `₦${cat.fee.toLocaleString()}`})
                   </option>
                 ))}
               </select>
@@ -150,40 +280,58 @@ export default function BookingPage() {
               </div>
 
               <div>
-                <label className="form-label">Select Available Date *</label>
+                <label className="form-label">Select Consultation Date *</label>
                 <select
                   value={slotDate}
-                  onChange={(e) => {
-                    setSlotDate(e.target.value);
-                    const found = availabilitySlots.find((s) => s.date === e.target.value);
-                    if (found) setSlotTime(found.times[0]);
-                  }}
+                  onChange={(e) => setSlotDate(e.target.value)}
                   className="form-input"
                 >
-                  {availabilitySlots.map((slot) => (
-                    <option key={slot.date} value={slot.date}>{slot.date}</option>
+                  {upcomingDates.map((d) => (
+                    <option key={d} value={d}>{d}</option>
                   ))}
                 </select>
               </div>
             </div>
 
             <div>
-              <label className="form-label">Select Available Time Slot *</label>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.6rem" }}>
-                {selectedSlotObj.times.map((t) => (
-                  <button
-                    type="button"
-                    key={t}
-                    onClick={() => setSlotTime(t)}
-                    className={slotTime === t ? "filter-btn active" : "filter-btn"}
-                  >
-                    {t}
-                  </button>
-                ))}
+              <label className="form-label">
+                Select Available Time Slot for {selectedAdvisorObj.name.split(",")[0]} *
+              </label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "0.65rem" }}>
+                {standardTimeWindows.map((t) => {
+                  const status = getSlotStatus(t);
+                  const active = slotTime === t && !status.unavailable;
+                  return (
+                    <button
+                      type="button"
+                      key={t}
+                      disabled={status.unavailable}
+                      onClick={() => setSlotTime(t)}
+                      className={active ? "filter-btn active" : "filter-btn"}
+                      style={
+                        status.unavailable
+                          ? {
+                              opacity: 0.55,
+                              cursor: "not-allowed",
+                              textDecoration: "line-through",
+                              background: "#fee2e2",
+                              color: "#991b1b",
+                              borderColor: "#fca5a5"
+                            }
+                          : undefined
+                      }
+                    >
+                      {t} {status.unavailable ? `(${status.label})` : ""}
+                    </button>
+                  );
+                })}
               </div>
+              <p style={{ fontSize: "0.78rem", color: "#64748b", marginTop: "0.4rem" }}>
+                Booked or provider-blocked time windows are automatically locked to prevent double-booking conflicts.
+              </p>
             </div>
 
-            <h2 style={{ marginTop: "0.75rem" }}>2. Your Contact & Entity Details</h2>
+            <h2 style={{ marginTop: "0.5rem" }}>3. Your Contact & Entity Details</h2>
 
             <div className="grid-2">
               <div>
@@ -262,7 +410,7 @@ export default function BookingPage() {
             <button type="submit" disabled={loading} className="btn-accent" style={{ padding: "0.9rem", fontSize: "1rem" }}>
               {loading
                 ? "Confirming Appointment..."
-                : `Confirm Consultation (${selectedCatObj.fee === 0 ? "Free" : `₦${selectedCatObj.fee.toLocaleString()}`})`}
+                : `Confirm Appointment (${selectedCatObj.fee === 0 ? "Free" : `₦${selectedCatObj.fee.toLocaleString()}`})`}
             </button>
           </form>
         )}
