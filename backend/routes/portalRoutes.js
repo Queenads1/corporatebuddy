@@ -1,6 +1,7 @@
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const db = require("../config/db");
+const { ensureUsersSchema, ensureDocumentsSchema } = require("../config/schema");
 const { verifyToken, authorizeRoles } = require("../middleware/authMiddleware");
 const { sendAlertEmail } = require("../config/mailer");
 
@@ -456,18 +457,27 @@ router.patch("/service-requests/:id", verifyToken, authorizeRoles("consultant", 
 // GET /api/documents
 router.get("/documents", verifyToken, async (req, res) => {
   try {
+    await ensureDocumentsSchema();
     if (req.user.role === "admin" || req.user.role === "consultant") {
       const [rows] = await db.query(
-        `SELECT d.*, u.full_name AS client_name, u.email AS client_email 
-         FROM documents d 
-         JOIN users u ON d.client_id = u.id 
+        `SELECT d.id, d.client_id, d.doc_name, d.category, d.business_name, d.issue_date, d.expiry_date,
+                d.verified, d.uploaded_by, d.mime_type, d.file_size, d.review_note, d.created_at,
+                (d.file_data IS NOT NULL AND LENGTH(d.file_data) > 0) AS has_file,
+                u.full_name AS client_name, u.email AS client_email
+         FROM documents d
+         LEFT JOIN users u ON d.client_id = u.id
          ORDER BY d.created_at DESC`
       );
       return res.json(rows);
     }
 
     const [rows] = await db.query(
-      "SELECT * FROM documents WHERE client_id = ? ORDER BY created_at DESC",
+      `SELECT d.id, d.client_id, d.doc_name, d.category, d.business_name, d.issue_date, d.expiry_date,
+              d.verified, d.uploaded_by, d.mime_type, d.file_size, d.review_note, d.created_at,
+              (d.file_data IS NOT NULL AND LENGTH(d.file_data) > 0) AS has_file
+       FROM documents d
+       WHERE d.client_id = ?
+       ORDER BY d.created_at DESC`,
       [req.user.id]
     );
     res.json(rows);
@@ -476,27 +486,101 @@ router.get("/documents", verifyToken, async (req, res) => {
   }
 });
 
+// GET /api/documents/:id (Fetch full document including file_data for inspection/download)
+router.get("/documents/:id", verifyToken, async (req, res) => {
+  try {
+    await ensureDocumentsSchema();
+    const [rows] = await db.query(
+      `SELECT d.*, u.full_name AS client_name, u.email AS client_email
+       FROM documents d
+       LEFT JOIN users u ON d.client_id = u.id
+       WHERE d.id = ? LIMIT 1`,
+      [req.params.id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "Document not found." });
+    }
+
+    const doc = rows[0];
+    const isStaff = req.user.role === "admin" || req.user.role === "consultant";
+    if (!isStaff && Number(doc.client_id) !== Number(req.user.id)) {
+      return res.status(403).json({ message: "Forbidden: You cannot access this document." });
+    }
+
+    res.json(doc);
+  } catch (error) {
+    res.status(500).json({ message: "Failed to load document.", error: error.message });
+  }
+});
+
 // POST /api/documents
 router.post("/documents", verifyToken, async (req, res) => {
   try {
-    const { docName, category, expiryDate } = req.body;
+    await ensureDocumentsSchema();
+    const {
+      docName,
+      category,
+      businessName,
+      expiryDate,
+      mimeType,
+      fileSize,
+      fileData,
+      clientEmail,
+      uploadedBy,
+      verified
+    } = req.body;
     if (!docName) {
       return res.status(400).json({ message: "Document title is required." });
     }
 
+    let targetClientId = req.user.id;
+    const isStaff = req.user.role === "admin" || req.user.role === "consultant";
+    if (isStaff && clientEmail) {
+      const [clientRows] = await db.query(
+        "SELECT id FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1",
+        [clientEmail.trim().toLowerCase()]
+      );
+      if (clientRows.length > 0) {
+        targetClientId = clientRows[0].id;
+      }
+    }
+
     const issueDate = new Date().toISOString().slice(0, 10);
+    const isVerified = typeof verified === "boolean" ? verified : isStaff;
+    const uploaderLabel = uploadedBy || (isStaff ? req.user.fullName || "QCS Admin" : req.user.fullName || "Client");
+
     const [result] = await db.query(
-      "INSERT INTO documents (client_id, doc_name, category, issue_date, expiry_date, verified) VALUES (?, ?, ?, ?, ?, FALSE)",
-      [req.user.id, docName, category || "CAC Incorporation", issueDate, expiryDate || "No Expiry"]
+      `INSERT INTO documents
+       (client_id, doc_name, category, business_name, issue_date, expiry_date, verified, uploaded_by, mime_type, file_size, file_data)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        targetClientId,
+        docName,
+        category || "CAC Incorporation",
+        businessName || "",
+        issueDate,
+        expiryDate || "No Expiry",
+        isVerified ? 1 : 0,
+        uploaderLabel,
+        mimeType || null,
+        Number(fileSize) || 0,
+        fileData || null
+      ]
     );
 
     res.status(201).json({
       id: result.insertId,
+      client_id: targetClientId,
       doc_name: docName,
       category: category || "CAC Incorporation",
+      business_name: businessName || "",
       issue_date: issueDate,
       expiry_date: expiryDate || "No Expiry",
-      verified: 0
+      verified: isVerified ? 1 : 0,
+      uploaded_by: uploaderLabel,
+      mime_type: mimeType || null,
+      file_size: Number(fileSize) || 0,
+      has_file: Boolean(fileData)
     });
   } catch (error) {
     res.status(500).json({ message: "Failed to save document.", error: error.message });
@@ -506,18 +590,35 @@ router.post("/documents", verifyToken, async (req, res) => {
 // PATCH /api/documents/:id/verify
 router.patch("/documents/:id/verify", verifyToken, authorizeRoles("consultant", "admin"), async (req, res) => {
   try {
-    await db.query("UPDATE documents SET verified = TRUE WHERE id = ?", [req.params.id]);
-    res.json({ message: "Document verified by QCS!" });
+    await ensureDocumentsSchema();
+    const { verified, reviewNote } = req.body || {};
+    const [existing] = await db.query("SELECT verified FROM documents WHERE id = ? LIMIT 1", [req.params.id]);
+    if (existing.length === 0) {
+      return res.status(404).json({ message: "Document not found." });
+    }
+
+    const nextVerified = typeof verified === "boolean" ? verified : !existing[0].verified;
+    await db.query(
+      "UPDATE documents SET verified = ?, review_note = ? WHERE id = ?",
+      [nextVerified ? 1 : 0, reviewNote || null, req.params.id]
+    );
+    res.json({
+      id: Number(req.params.id),
+      verified: nextVerified,
+      reviewNote: reviewNote || "",
+      message: nextVerified ? "Document verified by QCS!" : "Document marked as pending review."
+    });
   } catch (error) {
     res.status(500).json({ message: "Failed to verify document.", error: error.message });
   }
 });
 
-// GET /api/admin/users (Executive Admin sees all registered accounts)
+// GET /api/admin/users (Executive Admin sees all registered client & staff accounts)
 router.get("/admin/users", verifyToken, authorizeRoles("admin"), async (req, res) => {
   try {
+    await ensureUsersSchema();
     const [rows] = await db.query(
-      "SELECT id, full_name, email, phone, role, created_at FROM users ORDER BY created_at DESC"
+      "SELECT id, full_name, email, phone, role, staff_role, specialty, is_active, created_at FROM users ORDER BY created_at DESC"
     );
     res.json(rows);
   } catch (error) {
@@ -528,7 +629,7 @@ router.get("/admin/users", verifyToken, authorizeRoles("admin"), async (req, res
 // POST /api/admin/staff (Executive Admin creates Consultant or Co-Admin account in MySQL)
 router.post("/admin/staff", verifyToken, authorizeRoles("admin"), async (req, res) => {
   try {
-    const { fullName, email, phone, role, password } = req.body;
+    const { fullName, email, phone, role, staffRole, specialty, password } = req.body;
     if (!fullName || !email || !password) {
       return res.status(400).json({ message: "Full name, email, and initial password are required." });
     }
@@ -536,32 +637,116 @@ router.post("/admin/staff", verifyToken, authorizeRoles("admin"), async (req, re
       return res.status(400).json({ message: "Password must be at least 6 characters." });
     }
 
-    const staffRole = role === "admin" ? "admin" : "consultant";
-    const [existing] = await db.query("SELECT id FROM users WHERE email = ?", [email.trim()]);
+    const cleanEmail = email.trim().toLowerCase();
+    const pwdCol = await ensureUsersSchema();
+
+    const dbRole =
+      role === "admin" || role === "Super Admin" || staffRole === "Super Admin"
+        ? "admin"
+        : "consultant";
+    const resolvedStaffRole =
+      staffRole ||
+      (role && role !== "admin" && role !== "consultant"
+        ? role
+        : dbRole === "admin"
+        ? "Super Admin"
+        : "Senior Corporate Consultant");
+
+    const [existing] = await db.query(
+      "SELECT id FROM users WHERE LOWER(TRIM(email)) = ?",
+      [cleanEmail]
+    );
     if (existing.length > 0) {
       return res.status(409).json({ message: "An account with this email already exists." });
     }
 
-    const [cols] = await db.query("SHOW COLUMNS FROM users");
-    const colNames = cols.map((c) => c.Field);
-    const pwdCol = colNames.includes("password_hash") ? "password_hash" : "password";
-
     const hashedPassword = await bcrypt.hash(password, 10);
     const [result] = await db.query(
-      `INSERT INTO users (full_name, email, phone, ${pwdCol}, role) VALUES (?, ?, ?, ?, ?)`,
-      [fullName.trim(), email.trim(), phone || "", hashedPassword, staffRole]
+      `INSERT INTO users (full_name, email, phone, ${pwdCol}, role, staff_role, specialty, is_active) VALUES (?, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        fullName.trim(),
+        cleanEmail,
+        (phone || "").trim(),
+        hashedPassword,
+        dbRole,
+        resolvedStaffRole,
+        (specialty || "").trim()
+      ]
     );
 
     res.status(201).json({
       id: result.insertId,
       full_name: fullName.trim(),
-      email: email.trim(),
-      phone: phone || "",
-      role: staffRole,
-      message: `${staffRole === "admin" ? "Executive Admin" : "Lead Consultant"} account created! They can now sign in at /admin-login.`
+      email: cleanEmail,
+      phone: (phone || "").trim(),
+      role: dbRole,
+      staff_role: resolvedStaffRole,
+      specialty: (specialty || "").trim(),
+      is_active: 1,
+      message: `${resolvedStaffRole} account created! They can now sign in with ${cleanEmail}.`
     });
   } catch (error) {
     res.status(500).json({ message: "Failed to create staff account.", error: error.message });
+  }
+});
+
+// PATCH /api/admin/users/:id/access (Revoke or restore portal access for any client or staff member)
+router.patch("/admin/users/:id/access", verifyToken, authorizeRoles("admin"), async (req, res) => {
+  try {
+    await ensureUsersSchema();
+    if (Number(req.params.id) === Number(req.user.id)) {
+      return res.status(400).json({ message: "You cannot revoke your own active admin session." });
+    }
+
+    const [rows] = await db.query("SELECT id, full_name, email, role, is_active FROM users WHERE id = ? LIMIT 1", [
+      req.params.id
+    ]);
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "User account not found." });
+    }
+
+    const currentActive = rows[0].is_active !== 0;
+    const nextActive =
+      typeof req.body?.isActive === "boolean" ? req.body.isActive : !currentActive;
+
+    await db.query("UPDATE users SET is_active = ? WHERE id = ?", [
+      nextActive ? 1 : 0,
+      req.params.id
+    ]);
+
+    res.json({
+      id: Number(req.params.id),
+      is_active: nextActive ? 1 : 0,
+      message: nextActive
+        ? `Portal access restored for ${rows[0].full_name}.`
+        : `Portal access revoked for ${rows[0].full_name}.`
+    });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to update portal access.", error: error.message });
+  }
+});
+
+// PATCH /api/admin/users/:id/password (Admin sets/updates a staff member's password)
+router.patch("/admin/users/:id/password", verifyToken, authorizeRoles("admin"), async (req, res) => {
+  try {
+    const { password } = req.body;
+    if (!password || password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters." });
+    }
+
+    const pwdCol = await ensureUsersSchema();
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const [result] = await db.query(`UPDATE users SET ${pwdCol} = ? WHERE id = ?`, [
+      hashedPassword,
+      req.params.id
+    ]);
+    if (result.affectedRows === 0) {
+      return res.status(404).json({ message: "User account not found." });
+    }
+
+    res.json({ message: "Staff password updated successfully." });
+  } catch (error) {
+    res.status(500).json({ message: "Failed to update password.", error: error.message });
   }
 });
 

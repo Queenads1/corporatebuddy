@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
+import { useNavigate, Link, useLocation } from "react-router-dom";
 import { API_BASE_URL } from "../api";
 
 // Reusable password input with show/hide eye toggle
@@ -42,13 +42,45 @@ function PasswordField({ label, value, onChange, placeholder, minLength }) {
   );
 }
 
+function saveSession(token, user) {
+  localStorage.setItem("cb_token", token);
+  localStorage.setItem("cb_user", JSON.stringify(user));
+  localStorage.setItem("ashcombe_token", token);
+  localStorage.setItem("ashcombe_user", JSON.stringify(user));
+}
+
+function tryLocalStaffMatch(cleanEmail, password) {
+  const savedStaff = JSON.parse(localStorage.getItem("ashcombe_staff") || "[]");
+  const matchedStaff = savedStaff.find(
+    (s) => (s.email || "").trim().toLowerCase() === cleanEmail
+  );
+  if (!matchedStaff) return null;
+
+  if (matchedStaff.active === false || matchedStaff.revoked) {
+    return { error: "Access Revoked: This staff account has been revoked by the Administrator." };
+  }
+  if (matchedStaff.tempPassword && matchedStaff.tempPassword !== password) {
+    return { error: "Invalid password for this staff account." };
+  }
+
+  const staffUser = {
+    id: matchedStaff.id,
+    fullName: matchedStaff.fullName,
+    email: matchedStaff.email,
+    role: matchedStaff.role === "Super Admin" ? "admin" : "consultant",
+    staffRole: matchedStaff.role
+  };
+  return { user: staffUser };
+}
+
 // ============================================================================
-// 1. PUBLIC CLIENT LOGIN (/login)
+// 1. PUBLIC PORTAL LOGIN (/login)
 // ============================================================================
 export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  const location = useLocation();
+  const [errorMsg, setErrorMsg] = useState(location.state?.revokedMessage || "");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -56,32 +88,75 @@ export function Login() {
     e.preventDefault();
     setLoading(true);
     setErrorMsg("");
+    const cleanEmail = email.trim().toLowerCase();
+
+    const revokedClients = JSON.parse(localStorage.getItem("ashcombe_revoked_clients") || "[]");
+    if (revokedClients.includes(cleanEmail)) {
+      setErrorMsg("Access Revoked: Your portal access has been revoked by the Administrator.");
+      setLoading(false);
+      return;
+    }
 
     try {
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password })
+        body: JSON.stringify({ email: cleanEmail, password })
       });
 
       const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.message || "Invalid email or password.");
+      if (res.ok && data?.user) {
+        if (data.user.revoked || data.user.isActive === false || data.user.active === false) {
+          setErrorMsg("Access Revoked: Your portal access has been revoked by the Administrator.");
+          setLoading(false);
+          return;
+        }
+
+        saveSession(data.token, data.user);
+
+        if (data.user.role === "admin") {
+          navigate("/admin-dashboard");
+        } else if (data.user.role === "consultant") {
+          navigate("/consultant-dashboard");
+        } else {
+          navigate("/client-dashboard");
+        }
+        return;
+      }
+
+      if (res.status === 403 && data?.code === "ACCESS_REVOKED") {
+        setErrorMsg(data.message || "Access Revoked: Your portal access has been revoked by the Administrator.");
         setLoading(false);
         return;
       }
 
-      localStorage.setItem("cb_token", data.token);
-      localStorage.setItem("cb_user", JSON.stringify(data.user));
-
-      if (data.user.role === "admin") {
-        navigate("/admin-dashboard");
-      } else if (data.user.role === "consultant") {
-        navigate("/consultant-dashboard");
-      } else {
-        navigate("/client-dashboard");
+      // Check locally created staff registry if backend did not have this staff account
+      const localStaffResult = tryLocalStaffMatch(cleanEmail, password);
+      if (localStaffResult?.error) {
+        setErrorMsg(localStaffResult.error);
+        setLoading(false);
+        return;
       }
+      if (localStaffResult?.user) {
+        saveSession("qcs_local_session_token", localStaffResult.user);
+        navigate(localStaffResult.user.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
+        return;
+      }
+
+      setErrorMsg(data?.message || "Invalid email or password.");
     } catch {
+      const localStaffResult = tryLocalStaffMatch(cleanEmail, password);
+      if (localStaffResult?.error) {
+        setErrorMsg(localStaffResult.error);
+        setLoading(false);
+        return;
+      }
+      if (localStaffResult?.user) {
+        saveSession("qcs_local_session_token", localStaffResult.user);
+        navigate(localStaffResult.user.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
+        return;
+      }
+
       setErrorMsg("Unable to connect to Corporate Buddy server. Please try again.");
     } finally {
       setLoading(false);
@@ -89,10 +164,12 @@ export function Login() {
   };
 
   return (
-    <div className="container" style={{ maxWidth: "450px", padding: "4rem 1.25rem", minHeight: "75vh" }}>
+    <div className="container auth-page-wrap">
       <div className="form-card" style={{ borderTop: "5px solid #0a2540" }}>
         <span className="badge">CLIENT PORTAL ACCESS</span>
-        <h1 style={{ fontSize: "1.65rem", marginTop: "0.45rem", marginBottom: "0.35rem" }}>Welcome Back</h1>
+        <h1 style={{ fontSize: "clamp(1.35rem, 4vw, 1.65rem)", marginTop: "0.45rem", marginBottom: "0.35rem" }}>
+          Welcome Back
+        </h1>
         <p style={{ color: "#64748b", fontSize: "0.92rem", marginBottom: "1.5rem" }}>
           Sign in to manage your scheduled consultations, service filings, and compliance documents.
         </p>
@@ -123,7 +200,7 @@ export function Login() {
             placeholder="••••••••"
           />
 
-          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.35rem" }}>
+          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.35rem", width: "100%" }}>
             {loading ? "Signing In..." : "Sign In to Client Portal"}
           </button>
         </form>
@@ -162,7 +239,7 @@ export function Register() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: fullName.trim(),
-          email: email.trim(),
+          email: email.trim().toLowerCase(),
           phone: phone.trim(),
           password,
           role: "client"
@@ -176,8 +253,7 @@ export function Register() {
         return;
       }
 
-      localStorage.setItem("cb_token", data.token);
-      localStorage.setItem("cb_user", JSON.stringify(data.user));
+      saveSession(data.token, data.user);
       navigate("/client-dashboard");
     } catch {
       setErrorMsg("Unable to connect to Corporate Buddy server. Please try again.");
@@ -187,10 +263,12 @@ export function Register() {
   };
 
   return (
-    <div className="container" style={{ maxWidth: "470px", padding: "4rem 1.25rem", minHeight: "75vh" }}>
+    <div className="container auth-page-wrap" style={{ maxWidth: "480px" }}>
       <div className="form-card" style={{ borderTop: "5px solid #c8a96b" }}>
         <span className="badge">CLIENT ONBOARDING</span>
-        <h1 style={{ fontSize: "1.65rem", marginTop: "0.45rem", marginBottom: "0.35rem" }}>Create Your Account</h1>
+        <h1 style={{ fontSize: "clamp(1.35rem, 4vw, 1.65rem)", marginTop: "0.45rem", marginBottom: "0.35rem" }}>
+          Create Your Account
+        </h1>
         <p style={{ color: "#64748b", fontSize: "0.92rem", marginBottom: "1.5rem" }}>
           Register to book corporate advisory sessions, track CAC filings, and store compliance records securely.
         </p>
@@ -246,7 +324,7 @@ export function Register() {
             minLength={6}
           />
 
-          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.35rem" }}>
+          <button type="submit" disabled={loading} className="btn-primary" style={{ padding: "0.85rem", marginTop: "0.35rem", width: "100%" }}>
             {loading ? "Creating Account..." : "Create Client Account"}
           </button>
         </form>
@@ -268,7 +346,8 @@ export function Register() {
 export function AdminLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  const location = useLocation();
+  const [errorMsg, setErrorMsg] = useState(location.state?.revokedMessage || "");
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
 
@@ -279,7 +358,6 @@ export function AdminLogin() {
     const cleanEmail = email.trim().toLowerCase();
 
     try {
-      // Unified private login for both Executive Admins and Lead Consultants
       const res = await fetch(`${API_BASE_URL}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -288,7 +366,7 @@ export function AdminLogin() {
 
       const data = await res.json();
       if (res.ok && data?.user) {
-        if (data.user.revoked || data.user.active === false) {
+        if (data.user.revoked || data.user.isActive === false || data.user.active === false) {
           setErrorMsg("Access Revoked: Your portal access has been revoked by the Administrator.");
           setLoading(false);
           return;
@@ -300,87 +378,40 @@ export function AdminLogin() {
           return;
         }
 
-        localStorage.setItem("cb_token", data.token);
-        localStorage.setItem("cb_user", JSON.stringify(data.user));
-        localStorage.setItem("ashcombe_token", data.token);
-        localStorage.setItem("ashcombe_user", JSON.stringify(data.user));
-
+        saveSession(data.token, data.user);
         navigate(data.user.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
+        return;
+      }
+
+      if (res.status === 403 && data?.code === "ACCESS_REVOKED") {
+        setErrorMsg(data.message || "Access Revoked: Your portal access has been revoked by the Administrator.");
         setLoading(false);
         return;
       }
 
-      // If API did not recognize the newly created staff account yet, check local QCS staff registry
-      const savedStaff = JSON.parse(localStorage.getItem("ashcombe_staff") || "[]");
-      const matchedStaff = savedStaff.find(
-        (s) => (s.email || "").trim().toLowerCase() === cleanEmail
-      );
-
-      if (matchedStaff) {
-        if (matchedStaff.active === false || matchedStaff.revoked) {
-          setErrorMsg("Access Revoked: This staff account has been revoked by the Administrator.");
-          setLoading(false);
-          return;
-        }
-        if (matchedStaff.tempPassword && matchedStaff.tempPassword !== password) {
-          setErrorMsg("Invalid password for this staff account.");
-          setLoading(false);
-          return;
-        }
-
-        const staffUser = {
-          id: matchedStaff.id,
-          fullName: matchedStaff.fullName,
-          email: matchedStaff.email,
-          role: matchedStaff.role === "Super Admin" ? "admin" : "consultant",
-          staffRole: matchedStaff.role
-        };
-
-        localStorage.setItem("cb_token", "qcs_local_session_token");
-        localStorage.setItem("cb_user", JSON.stringify(staffUser));
-        localStorage.setItem("ashcombe_token", "qcs_local_session_token");
-        localStorage.setItem("ashcombe_user", JSON.stringify(staffUser));
-
-        navigate(staffUser.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
+      const localStaffResult = tryLocalStaffMatch(cleanEmail, password);
+      if (localStaffResult?.error) {
+        setErrorMsg(localStaffResult.error);
         setLoading(false);
+        return;
+      }
+      if (localStaffResult?.user) {
+        saveSession("qcs_local_session_token", localStaffResult.user);
+        navigate(localStaffResult.user.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
         return;
       }
 
       setErrorMsg(data?.message || "Invalid email or password.");
     } catch {
-      // Fallback: Verify against authorized local QCS staff / principal admin accounts when server is sleeping
-      const savedStaff = JSON.parse(localStorage.getItem("ashcombe_staff") || "[]");
-      const matchedStaff = savedStaff.find(
-        (s) => (s.email || "").trim().toLowerCase() === cleanEmail
-      );
-
-      if (matchedStaff) {
-        if (matchedStaff.active === false || matchedStaff.revoked) {
-          setErrorMsg("Access Revoked: This staff account has been revoked by the Administrator.");
-          setLoading(false);
-          return;
-        }
-        if (matchedStaff.tempPassword && matchedStaff.tempPassword !== password) {
-          setErrorMsg("Invalid password for this staff account.");
-          setLoading(false);
-          return;
-        }
-
-        const staffUser = {
-          id: matchedStaff.id,
-          fullName: matchedStaff.fullName,
-          email: matchedStaff.email,
-          role: matchedStaff.role === "Super Admin" ? "admin" : "consultant",
-          staffRole: matchedStaff.role
-        };
-
-        localStorage.setItem("cb_token", "qcs_local_session_token");
-        localStorage.setItem("cb_user", JSON.stringify(staffUser));
-        localStorage.setItem("ashcombe_token", "qcs_local_session_token");
-        localStorage.setItem("ashcombe_user", JSON.stringify(staffUser));
-
-        navigate(staffUser.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
+      const localStaffResult = tryLocalStaffMatch(cleanEmail, password);
+      if (localStaffResult?.error) {
+        setErrorMsg(localStaffResult.error);
         setLoading(false);
+        return;
+      }
+      if (localStaffResult?.user) {
+        saveSession("qcs_local_session_token", localStaffResult.user);
+        navigate(localStaffResult.user.role === "admin" ? "/admin-dashboard" : "/consultant-dashboard");
         return;
       }
 
@@ -397,13 +428,8 @@ export function AdminLogin() {
           staffRole: "Super Admin"
         };
 
-        localStorage.setItem("cb_token", "qcs_local_session_token");
-        localStorage.setItem("cb_user", JSON.stringify(fallbackUser));
-        localStorage.setItem("ashcombe_token", "qcs_local_session_token");
-        localStorage.setItem("ashcombe_user", JSON.stringify(fallbackUser));
-
+        saveSession("qcs_local_session_token", fallbackUser);
         navigate("/admin-dashboard");
-        setLoading(false);
         return;
       }
 
@@ -421,7 +447,7 @@ export function AdminLogin() {
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "2rem 1rem"
+        padding: "clamp(1rem, 4vw, 2rem) 1rem"
       }}
     >
       <div
@@ -430,12 +456,12 @@ export function AdminLogin() {
           maxWidth: "460px",
           background: "#ffffff",
           borderRadius: "20px",
-          padding: "2.5rem 2.25rem",
+          padding: "clamp(1.35rem, 5vw, 2.4rem)",
           boxShadow: "0 25px 60px rgba(0, 0, 0, 0.35)",
           borderTop: "5px solid #c8a96b"
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "1.25rem", flexWrap: "wrap" }}>
           <div
             style={{
               width: "42px",
@@ -447,7 +473,8 @@ export function AdminLogin() {
               alignItems: "center",
               justifyContent: "center",
               fontWeight: 800,
-              fontSize: "1.2rem"
+              fontSize: "1.2rem",
+              flexShrink: 0
             }}
           >
             Q
@@ -462,7 +489,7 @@ export function AdminLogin() {
           </div>
         </div>
 
-        <h1 style={{ fontSize: "1.6rem", color: "#0a2540", marginBottom: "0.35rem" }}>
+        <h1 style={{ fontSize: "clamp(1.3rem, 4vw, 1.6rem)", color: "#0a2540", marginBottom: "0.35rem" }}>
           Admin &amp; Consultant Sign In
         </h1>
         <p style={{ color: "#64748b", fontSize: "0.9rem", marginBottom: "1.5rem" }}>
@@ -537,6 +564,8 @@ export function AdminLogin() {
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
+            flexWrap: "wrap",
+            gap: "0.5rem",
             fontSize: "0.82rem",
             color: "#64748b"
           }}

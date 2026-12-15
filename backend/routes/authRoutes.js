@@ -2,43 +2,26 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const db = require("../config/db");
+const { ensureUsersSchema } = require("../config/schema");
+const { verifyToken, JWT_SECRET } = require("../middleware/authMiddleware");
 
 const router = express.Router();
-
-// Ensure users table exists and detect password column name automatically
-async function getPasswordColumnName() {
-  await db.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id INT AUTO_INCREMENT PRIMARY KEY,
-      full_name VARCHAR(255) NOT NULL,
-      email VARCHAR(255) NOT NULL UNIQUE,
-      password VARCHAR(255) NOT NULL,
-      role VARCHAR(50) DEFAULT 'client',
-      staff_role VARCHAR(100) DEFAULT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )
-  `);
-
-  const [cols] = await db.query("SHOW COLUMNS FROM users");
-  const colNames = cols.map((c) => c.Field);
-  if (colNames.includes("password")) return "password";
-  if (colNames.includes("password_hash")) return "password_hash";
-
-  await db.query("ALTER TABLE users ADD COLUMN password VARCHAR(255) NOT NULL");
-  return "password";
-}
 
 // POST /api/auth/register (Public registration locked strictly to "client")
 router.post("/register", async (req, res) => {
   try {
-    const { fullName, email, password } = req.body;
+    const { fullName, email, phone, password } = req.body;
     if (!fullName || !email || !password) {
       return res.status(400).json({ message: "Full name, email, and password are required." });
     }
 
-    const pwdCol = await getPasswordColumnName();
+    const cleanEmail = email.trim().toLowerCase();
+    const pwdCol = await ensureUsersSchema();
 
-    const [existing] = await db.query("SELECT id FROM users WHERE email = ?", [email]);
+    const [existing] = await db.query(
+      "SELECT id FROM users WHERE LOWER(TRIM(email)) = ?",
+      [cleanEmail]
+    );
     if (existing.length > 0) {
       return res.status(409).json({ message: "An account with this email already exists." });
     }
@@ -47,19 +30,27 @@ router.post("/register", async (req, res) => {
     const passwordHash = await bcrypt.hash(password, 10);
 
     const [result] = await db.query(
-      `INSERT INTO users (full_name, email, ${pwdCol}, role) VALUES (?, ?, ?, ?)`,
-      [fullName, email, passwordHash, userRole]
+      `INSERT INTO users (full_name, email, phone, ${pwdCol}, role, is_active) VALUES (?, ?, ?, ?, ?, 1)`,
+      [fullName.trim(), cleanEmail, (phone || "").trim(), passwordHash, userRole]
     );
 
     const token = jwt.sign(
-      { id: result.insertId, email, role: userRole, fullName },
-      process.env.JWT_SECRET || "qcs_super_secret_jwt_key_2026",
+      { id: result.insertId, email: cleanEmail, role: userRole, fullName: fullName.trim() },
+      JWT_SECRET,
       { expiresIn: "7d" }
     );
 
     res.status(201).json({
       token,
-      user: { id: result.insertId, fullName, email, role: userRole }
+      user: {
+        id: result.insertId,
+        fullName: fullName.trim(),
+        email: cleanEmail,
+        phone: (phone || "").trim(),
+        role: userRole,
+        isActive: true,
+        revoked: false
+      }
     });
   } catch (err) {
     console.error("Register error:", err);
@@ -67,7 +58,7 @@ router.post("/register", async (req, res) => {
   }
 });
 
-// POST /api/auth/login (Clients & Database-Verified Admins)
+// POST /api/auth/login (Clients, Consultants & Database-Verified Admins)
 router.post("/login", async (req, res) => {
   try {
     const { email, password, role } = req.body;
@@ -75,25 +66,51 @@ router.post("/login", async (req, res) => {
       return res.status(400).json({ message: "Email and password are required." });
     }
 
-    const [rows] = await db.query("SELECT * FROM users WHERE email = ?", [email]);
+    const cleanEmail = email.trim().toLowerCase();
+    await ensureUsersSchema();
+
+    const [rows] = await db.query(
+      "SELECT * FROM users WHERE LOWER(TRIM(email)) = ?",
+      [cleanEmail]
+    );
     if (rows.length === 0) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
 
     const user = rows[0];
+
+    if (user.is_active === 0 || user.is_active === false) {
+      return res.status(403).json({
+        message: "Access Revoked: Your portal access has been revoked by the Administrator.",
+        code: "ACCESS_REVOKED"
+      });
+    }
+
     if (role && user.role !== role) {
       return res.status(403).json({ message: `This account does not have ${role} access.` });
     }
 
     const storedHash = user.password || user.password_hash;
+    if (!storedHash) {
+      return res.status(401).json({ message: "Account password is not configured. Please contact Administrator." });
+    }
+
     const isMatch = await bcrypt.compare(password, storedHash);
     if (!isMatch) {
       return res.status(401).json({ message: "Invalid email or password." });
     }
 
+    const resolvedStaffRole =
+      user.staff_role ||
+      (user.role === "admin"
+        ? "Super Admin"
+        : user.role === "consultant"
+        ? "Senior Corporate Consultant"
+        : null);
+
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role, fullName: user.full_name },
-      process.env.JWT_SECRET || "qcs_super_secret_jwt_key_2026",
+      JWT_SECRET,
       { expiresIn: "7d" }
     );
 
@@ -103,13 +120,51 @@ router.post("/login", async (req, res) => {
         id: user.id,
         fullName: user.full_name,
         email: user.email,
+        phone: user.phone || "",
         role: user.role,
-        staffRole: user.staff_role || "Super Admin"
+        staffRole: resolvedStaffRole,
+        specialty: user.specialty || "",
+        isActive: user.is_active !== 0,
+        revoked: user.is_active === 0
       }
     });
   } catch (err) {
     console.error("Login error:", err);
     res.status(500).json({ message: `Login failed: ${err.message}` });
+  }
+});
+
+// GET /api/auth/me (Verify session & live revocation status)
+router.get("/me", verifyToken, async (req, res) => {
+  try {
+    await ensureUsersSchema();
+    const [rows] = await db.query(
+      "SELECT id, full_name, email, phone, role, staff_role, specialty, is_active FROM users WHERE id = ? LIMIT 1",
+      [req.user.id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ message: "User not found." });
+    }
+    const u = rows[0];
+    res.json({
+      id: u.id,
+      fullName: u.full_name,
+      email: u.email,
+      phone: u.phone || "",
+      role: u.role,
+      staffRole:
+        u.staff_role ||
+        (u.role === "admin"
+          ? "Super Admin"
+          : u.role === "consultant"
+          ? "Senior Corporate Consultant"
+          : null),
+      specialty: u.specialty || "",
+      isActive: u.is_active !== 0,
+      revoked: u.is_active === 0
+    });
+  } catch (err) {
+    res.status(500).json({ message: "Failed to verify session.", error: err.message });
   }
 });
 
