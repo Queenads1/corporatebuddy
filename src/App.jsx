@@ -25,6 +25,7 @@ import {
   STAFF_ROLES
 } from "./data/ashcombeData";
 import { Login, Register, AdminLogin } from "./pages/Auth";
+import { API_BASE_URL, getAuthHeaders } from "./api";
 
 // Verified QCS Advisory Team (Visible on Home, About & Consultation Booking)
 const VERIFIED_ADVISORS = [
@@ -54,6 +55,24 @@ const VERIFIED_ADVISORS = [
   }
 ];
 
+// Helper: Read active session user regardless of whether stored under cb_user or ashcombe_user
+function getSessionUser() {
+  const raw = localStorage.getItem("cb_user") || localStorage.getItem("ashcombe_user");
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function clearSessionUser() {
+  localStorage.removeItem("cb_token");
+  localStorage.removeItem("cb_user");
+  localStorage.removeItem("ashcombe_token");
+  localStorage.removeItem("ashcombe_user");
+}
+
 // Helper: Get dynamic services (Admin price & status edits override defaults)
 function getDynamicServices() {
   const stored = localStorage.getItem("ashcombe_services");
@@ -81,6 +100,7 @@ function getLagosDateOffset(daysToAdd = 1) {
 // Helper: Human-readable label for YYYY-MM-DD
 function formatReadableDate(dateStr) {
   if (!dateStr) return "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
   const [y, m, d] = dateStr.split("-").map(Number);
   const dt = new Date(y, m - 1, d);
   return dt.toLocaleDateString("en-NG", {
@@ -110,8 +130,14 @@ function logPlatformActivity(text) {
 // Shared Responsive Navbar with Hamburger (☰) & Close (✕) Drawer
 function Navbar() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const storedUser = localStorage.getItem("ashcombe_user");
-  const user = storedUser ? JSON.parse(storedUser) : null;
+  const user = getSessionUser();
+  const isStaff = user?.role === "admin" || user?.role === "consultant";
+  const workspaceRoute =
+    user?.role === "admin"
+      ? "/admin-dashboard"
+      : user?.role === "consultant"
+      ? "/consultant-dashboard"
+      : "/client-dashboard";
 
   const closeMenu = () => setMenuOpen(false);
 
@@ -139,11 +165,8 @@ function Navbar() {
 
         <div className="nav-actions">
           {user ? (
-            <Link
-              to={user.role === "admin" ? "/admin-dashboard" : "/client-dashboard"}
-              className="btn-primary"
-            >
-              {user.role === "admin" ? "QCS Control Centre" : "My Workspace"}
+            <Link to={workspaceRoute} className="btn-primary">
+              {isStaff ? "QCS Control Centre" : "My Workspace"}
             </Link>
           ) : (
             <>
@@ -177,12 +200,8 @@ function Navbar() {
 
           <div className="mobile-drawer-actions">
             {user ? (
-              <Link
-                to={user.role === "admin" ? "/admin-dashboard" : "/client-dashboard"}
-                className="btn-primary"
-                onClick={closeMenu}
-              >
-                {user.role === "admin" ? "QCS Control Centre" : "My Workspace"}
+              <Link to={workspaceRoute} className="btn-primary" onClick={closeMenu}>
+                {isStaff ? "QCS Control Centre" : "My Workspace"}
               </Link>
             ) : (
               <>
@@ -354,11 +373,10 @@ function PostIncorporationHub() {
   );
 }
 
-// 1. STREAMLINED GLOBAL-FIRM HOME PAGE (Concise, Executive & Routed to Dedicated Pages)
+// 1. STREAMLINED GLOBAL-FIRM HOME PAGE
 function HomePage() {
   return (
     <div>
-      {/* Executive Hero */}
       <section className="hero-section">
         <div className="container">
           <div className="hero-badge">Ashcombe by QCS — Structured for Stability</div>
@@ -375,7 +393,6 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Credibility Strip */}
       <section className="section" style={{ paddingBottom: "2rem" }}>
         <div className="container">
           <div className="grid-4">
@@ -399,7 +416,6 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Why Ashcombe by QCS */}
       <section className="section section-alt">
         <div className="container">
           <span className="section-kicker">Why Ashcombe by QCS</span>
@@ -424,7 +440,6 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Meet Our Verified Consultants (Direct Booking Entry) */}
       <section className="section">
         <div className="container">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "1rem", marginBottom: "2rem" }}>
@@ -470,7 +485,6 @@ function HomePage() {
         </div>
       </section>
 
-      {/* Clean Routing Cards to Dedicated Platform Pages */}
       <section className="section section-alt">
         <div className="container">
           <span className="section-kicker">Explore Platform</span>
@@ -515,7 +529,7 @@ function HomePage() {
   );
 }
 
-// 2. SERVICES DIRECTORY PAGE (Full Services Catalogue + Searchable CAC Post-Incorporation Directory)
+// 2. SERVICES DIRECTORY PAGE
 function ServicesPage() {
   const activeServices = getDynamicServices().filter((s) => s.active !== false);
 
@@ -561,14 +575,12 @@ function ServiceDetailPage() {
   const { slug } = useParams();
   const servicesList = getDynamicServices();
   const service = servicesList.find((s) => s.slug === slug) || servicesList[0];
-
-  const storedUser = localStorage.getItem("ashcombe_user");
-  const loggedInUser = storedUser ? JSON.parse(storedUser) : null;
+  const loggedInUser = getSessionUser();
 
   const [applicant, setApplicant] = useState({
     fullName: loggedInUser?.fullName || "",
     email: loggedInUser?.email || "",
-    phone: "",
+    phone: loggedInUser?.phone || "",
     existingBusiness: ""
   });
   const [dynamicValues, setDynamicValues] = useState({});
@@ -579,7 +591,7 @@ function ServiceDetailPage() {
     setDynamicValues((prev) => ({ ...prev, [fieldName]: value }));
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const existingRequests = JSON.parse(localStorage.getItem("ashcombe_requests") || "[]");
     const reqId = `QCS-${Math.floor(100000 + Math.random() * 900000)}`;
@@ -601,6 +613,20 @@ function ServiceDetailPage() {
       createdAt: new Date().toLocaleDateString("en-NG", { dateStyle: "medium" })
     };
     localStorage.setItem("ashcombe_requests", JSON.stringify([newReq, ...existingRequests]));
+
+    // Sync with live backend if authenticated
+    try {
+      await fetch(`${API_BASE_URL}/service-requests`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          serviceTitle: service.title,
+          instructions: JSON.stringify(dynamicValues)
+        })
+      });
+    } catch {
+      // Non-blocking fallback
+    }
 
     if (uploadedFileName) {
       const existingDocs = JSON.parse(localStorage.getItem("ashcombe_vault_docs") || "[]");
@@ -836,14 +862,13 @@ function ServiceDetailPage() {
 function PostIncorporationRequestPage() {
   const [searchParams] = useSearchParams();
   const initialAction = searchParams.get("action") || "Annual Returns Filing (Business Name, LLC & NGO)";
-  const storedUser = localStorage.getItem("ashcombe_user");
-  const loggedInUser = storedUser ? JSON.parse(storedUser) : null;
+  const loggedInUser = getSessionUser();
 
   const [formData, setFormData] = useState({
     selectedAction: initialAction,
     fullName: loggedInUser?.fullName || "",
     email: loggedInUser?.email || "",
-    phone: "",
+    phone: loggedInUser?.phone || "",
     rcNumber: "",
     changeDetails: "",
     lastAnnualReturns: "2025"
@@ -995,7 +1020,7 @@ function PostIncorporationRequestPage() {
   );
 }
 
-// 5. ABOUT QCS & ASHCOMBE PAGE (Includes Advisory Team Showcase)
+// 5. ABOUT QCS & ASHCOMBE PAGE
 function AboutPage() {
   return (
     <section className="section">
@@ -1041,10 +1066,11 @@ function AboutPage() {
   );
 }
 
-// 6. AUTOMATED CONSULTATION BOOKING PAGE (Visible Consultant Cards + Tomorrow -> 1 Month Window + Conflict Prevention)
+// 6. AUTOMATED CONSULTATION BOOKING PAGE (Synced with Backend + Local Conflict Prevention)
 function ConsultationPage() {
   const [searchParams] = useSearchParams();
   const preselectedAdvisor = searchParams.get("advisor");
+  const loggedInUser = getSessionUser();
 
   const configuredSlots =
     JSON.parse(localStorage.getItem("ashcombe_slots") || "null") || DEFAULT_CONSULTATION_SLOTS;
@@ -1063,12 +1089,21 @@ function ConsultationPage() {
     { label: "In 1 Month", date: getLagosDateOffset(30) }
   ];
 
+  const [remoteBookedSlots, setRemoteBookedSlots] = useState([]);
+  const [remoteBlockedSlots, setRemoteBlockedSlots] = useState([]);
+
   const isSlotUnavailable = (dateStr, slotStr) => {
-    const bookedByClient = existingBookings.some(
+    const bookedLocally = existingBookings.some(
       (b) => b.bookingDate === dateStr && b.timeSlot === slotStr && b.status !== "Cancelled"
     );
-    const disabledByAdmin = blockedSlotKeys.includes(`${dateStr}|${slotStr}`);
-    return bookedByClient || disabledByAdmin;
+    const bookedRemotely = remoteBookedSlots.some(
+      (b) => b.slot_date === dateStr && b.slot_time === slotStr
+    );
+    const disabledLocally = blockedSlotKeys.includes(`${dateStr}|${slotStr}`);
+    const disabledRemotely = remoteBlockedSlots.some(
+      (bl) => bl.slot_date === dateStr && (bl.slot_time === slotStr || bl.slot_time === "Full Day")
+    );
+    return bookedLocally || bookedRemotely || disabledLocally || disabledRemotely;
   };
 
   const firstOpenSlotForTomorrow =
@@ -1078,10 +1113,10 @@ function ConsultationPage() {
     assignedConsultant:
       VERIFIED_ADVISORS.find((a) => a.name === preselectedAdvisor)?.name || VERIFIED_ADVISORS[0].name,
     category: CONSULTATION_CATEGORIES[0],
-    fullName: "",
+    fullName: loggedInUser?.fullName || "",
     businessName: "",
-    email: "",
-    phone: "",
+    email: loggedInUser?.email || "",
+    phone: loggedInUser?.phone || "",
     format: "Online Video Meeting",
     bookingDate: tomorrowStr,
     timeSlot: firstOpenSlotForTomorrow,
@@ -1089,6 +1124,25 @@ function ConsultationPage() {
   });
   const [slotError, setSlotError] = useState("");
   const [booked, setBooked] = useState(false);
+  const [bookedRefCode, setBookedRefCode] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+
+  // Fetch live availability from Aiven MySQL backend
+  useEffect(() => {
+    async function loadRemoteAvailability() {
+      try {
+        const res = await fetch(`${API_BASE_URL}/availability?date=${encodeURIComponent(form.bookingDate)}`);
+        if (res.ok) {
+          const data = await res.json();
+          setRemoteBookedSlots(data.bookedSlots || []);
+          setRemoteBlockedSlots(data.blockedSlots || []);
+        }
+      } catch {
+        // Fallback to localStorage check when offline
+      }
+    }
+    loadRemoteAvailability();
+  }, [form.bookingDate]);
 
   const handleDateSelect = (newDate) => {
     const nextOpenSlot =
@@ -1101,7 +1155,7 @@ function ConsultationPage() {
     setSlotError("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setSlotError("");
 
@@ -1119,9 +1173,45 @@ function ConsultationPage() {
       return;
     }
 
+    setSubmitting(true);
+    let finalBookingId = `CONS-${Math.floor(10000 + Math.random() * 90000)}`;
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/consultations`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clientId: loggedInUser?.id || null,
+          clientName: form.fullName,
+          clientEmail: form.email,
+          clientPhone: form.phone,
+          businessName: form.businessName,
+          category: form.category,
+          advisorName: form.assignedConsultant,
+          meetingFormat: form.format,
+          slotDate: form.bookingDate,
+          slotTime: form.timeSlot,
+          fee: 0,
+          notes: form.summary
+        })
+      });
+
+      const data = await res.json();
+      if (res.status === 409) {
+        setSlotError(data.message || "This slot was just reserved. Please pick another open slot.");
+        setSubmitting(false);
+        return;
+      }
+      if (res.ok && data.bookingReference) {
+        finalBookingId = data.bookingReference;
+      }
+    } catch {
+      // Save locally if server is temporarily unreachable
+    }
+
     const newBooking = {
       ...form,
-      id: `CONS-${Math.floor(10000 + Math.random() * 90000)}`,
+      id: finalBookingId,
       timezone: "Africa/Lagos (WAT)",
       paymentStatus: "Pending / Free Assessment",
       status: "Confirmed",
@@ -1132,7 +1222,9 @@ function ConsultationPage() {
     logPlatformActivity(
       `Consultation locked in by ${form.fullName} with ${form.assignedConsultant} for ${formatReadableDate(form.bookingDate)} @ ${form.timeSlot}`
     );
+    setBookedRefCode(finalBookingId);
     setBooked(true);
+    setSubmitting(false);
   };
 
   return (
@@ -1144,7 +1236,6 @@ function ConsultationPage() {
           Inspect our verified consultants below, pick your topic, and reserve any open WAT time slot between tomorrow ({formatReadableDate(tomorrowStr)}) and 1 month ahead ({formatReadableDate(maxOneMonthStr)}).
         </p>
 
-        {/* Step 0: Visible Consultant Directory Cards */}
         <div className="grid-3" style={{ marginBottom: "2rem" }}>
           {VERIFIED_ADVISORS.map((adv) => {
             const isSelected = form.assignedConsultant === adv.name;
@@ -1179,7 +1270,7 @@ function ConsultationPage() {
         <div className="card">
           {booked ? (
             <div style={{ background: "#DCFCE7", color: "#15803D", padding: "1.5rem", borderRadius: "10px" }}>
-              <h3>Consultation Session Locked In</h3>
+              <h3>Consultation Session Locked In ({bookedRefCode})</h3>
               <p style={{ marginTop: "0.5rem" }}>
                 Thank you, <strong>{form.fullName}</strong>. Your <strong>{form.category}</strong> session with{" "}
                 <strong>{form.assignedConsultant}</strong> via <strong>{form.format}</strong> is confirmed for{" "}
@@ -1351,8 +1442,10 @@ function ConsultationPage() {
                 />
               </div>
 
-              <button type="submit" className="btn-primary" style={{ width: "100%", padding: "0.85rem" }}>
-                Confirm & Lock In Consultation With {form.assignedConsultant.split(" ")[0]}
+              <button type="submit" disabled={submitting} className="btn-primary" style={{ width: "100%", padding: "0.85rem" }}>
+                {submitting
+                  ? "Confirming Slot..."
+                  : `Confirm & Lock In Consultation With ${form.assignedConsultant.split(" ")[0]}`}
               </button>
             </form>
           )}
@@ -1445,13 +1538,30 @@ function ContactPage() {
   const [sent, setSent] = useState(false);
   const [enquiry, setEnquiry] = useState({ name: "", email: "", message: "" });
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     const existing = JSON.parse(localStorage.getItem("ashcombe_enquiries") || "[]");
     localStorage.setItem(
       "ashcombe_enquiries",
       JSON.stringify([{ ...enquiry, id: Date.now(), createdAt: new Date().toLocaleDateString() }, ...existing])
     );
+
+    try {
+      await fetch(`${API_BASE_URL}/inquiries`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fullName: enquiry.name,
+          email: enquiry.email,
+          subject: "Ashcombe Website Enquiry",
+          message: enquiry.message,
+          inquiryType: "contact"
+        })
+      });
+    } catch {
+      // Non-blocking fallback
+    }
+
     logPlatformActivity(`New contact enquiry received from ${enquiry.name}`);
     setSent(true);
   };
@@ -1512,11 +1622,10 @@ function ContactPage() {
   );
 }
 
-// 8. CLIENT DASHBOARD (Includes Booked Consultations History & Self-Service Cancellation)
+// 8. CLIENT DASHBOARD (Synced with Backend + Local Storage)
 function ClientDashboard() {
   const navigate = useNavigate();
-  const storedUser = localStorage.getItem("ashcombe_user");
-  const user = storedUser ? JSON.parse(storedUser) : null;
+  const user = getSessionUser();
 
   useEffect(() => {
     if (!user) {
@@ -1546,6 +1655,26 @@ function ClientDashboard() {
     const allDocs = JSON.parse(localStorage.getItem("ashcombe_vault_docs") || "[]");
     setVaultDocs(allDocs);
 
+    // Also pull live consultations from Aiven MySQL if available
+    fetch(`${API_BASE_URL}/consultations`, { headers: getAuthHeaders() })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          const mapped = rows.map((r) => ({
+            id: r.booking_reference || `CONS-${r.id}`,
+            dbId: r.id,
+            category: r.category,
+            assignedConsultant: r.advisor_name || "QCS Senior Advisor",
+            bookingDate: r.slot_date,
+            timeSlot: r.slot_time,
+            format: r.meeting_format,
+            status: r.status || "Confirmed"
+          }));
+          setConsultations(mapped);
+        }
+      })
+      .catch(() => {});
+
     const savedBiz = JSON.parse(localStorage.getItem("ashcombe_businesses") || "null");
     if (savedBiz && savedBiz.length > 0) {
       setBusinesses(savedBiz);
@@ -1567,23 +1696,34 @@ function ClientDashboard() {
       setBusinesses(starter);
       localStorage.setItem("ashcombe_businesses", JSON.stringify(starter));
     }
-  }, [user]);
+  }, []);
 
   if (!user) return null;
 
   const handleLogout = () => {
-    localStorage.removeItem("ashcombe_token");
-    localStorage.removeItem("ashcombe_user");
+    clearSessionUser();
     navigate("/login");
   };
 
-  const handleCancelClientConsultation = (bookingId) => {
+  const handleCancelClientConsultation = async (booking) => {
+    if (booking.dbId) {
+      try {
+        await fetch(`${API_BASE_URL}/consultations/${booking.dbId}/status`, {
+          method: "PATCH",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ status: "Cancelled" })
+        });
+      } catch {
+        // Fallback to local state
+      }
+    }
+
     const updated = consultations.map((c) =>
-      c.id === bookingId ? { ...c, status: "Cancelled" } : c
+      c.id === booking.id ? { ...c, status: "Cancelled" } : c
     );
     setConsultations(updated);
     localStorage.setItem("ashcombe_consultations", JSON.stringify(updated));
-    logPlatformActivity(`Client ${user.fullName} cancelled consultation ${bookingId} (time slot released)`);
+    logPlatformActivity(`Client ${user.fullName} cancelled consultation ${booking.id} (time slot released)`);
   };
 
   const handleAddBusiness = (e) => {
@@ -1735,7 +1875,6 @@ function ClientDashboard() {
           </div>
         )}
 
-        {/* Booked Consultations & Self-Service Cancellation */}
         <div className="card" style={{ marginBottom: "2rem" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "1rem" }}>
             <div>
@@ -1774,7 +1913,7 @@ function ClientDashboard() {
                     {!cancelled && c.status !== "Completed" && (
                       <button
                         type="button"
-                        onClick={() => handleCancelClientConsultation(c.id)}
+                        onClick={() => handleCancelClientConsultation(c)}
                         className="btn-outline btn-sm"
                         style={{ marginTop: "0.75rem", width: "100%", color: "#B91C1C", borderColor: "#FCA5A5" }}
                       >
@@ -1881,61 +2020,50 @@ function ClientDashboard() {
   );
 }
 
-// 9. ISOLATED EXECUTIVE QCS COMMAND CENTRE (/admin-dashboard)
+// 9. ISOLATED EXECUTIVE QCS COMMAND CENTRE (/admin-dashboard & /consultant-dashboard)
 function AdminDashboard() {
   const navigate = useNavigate();
-  const storedUser = localStorage.getItem("ashcombe_user");
-  const adminUser = storedUser ? JSON.parse(storedUser) : null;
+  const adminUser = getSessionUser();
+  const isStaff = adminUser && (adminUser.role === "admin" || adminUser.role === "consultant");
 
   useEffect(() => {
-    if (!adminUser || adminUser.role !== "admin") {
+    if (!isStaff) {
       navigate("/admin-login");
     }
-  }, [adminUser, navigate]);
+  }, [isStaff, navigate]);
 
-  const currentStaffRole = adminUser?.staffRole || "Super Admin";
-  const isSuperAdmin = currentStaffRole === "Super Admin";
+  const currentStaffRole =
+    adminUser?.staffRole ||
+    (adminUser?.role === "consultant" ? "Senior Corporate Consultant" : "Super Admin");
+  const isSuperAdmin = adminUser?.role === "admin" && currentStaffRole === "Super Admin";
   const isSupportOfficer = currentStaffRole === "Support / Intake Officer";
 
+  // Clean, mature executive navigation grouping
   const ADMIN_SECTIONS = isSuperAdmin
     ? [
-        "Dashboard",
-        "Clients",
-        "Businesses",
-        "Services",
-        "Service Requests",
+        "Executive Overview",
         "Consultations",
-        "Documents",
-        "Compliance Management",
-        "Payments & Invoices",
-        "Subscriptions",
-        "Staff & Roles",
-        "Notifications",
-        "Reports & Analytics",
-        "Settings"
+        "Filings & Vault",
+        "Staff & Access",
+        "Clients & Enquiries",
+        "Services & Pricing"
       ]
     : isSupportOfficer
     ? [
-        "Dashboard",
-        "Clients",
-        "Businesses",
-        "Service Requests",
+        "Executive Overview",
         "Consultations",
-        "Notifications"
+        "Filings & Vault",
+        "Clients & Enquiries"
       ]
     : [
-        "Dashboard",
-        "Clients",
-        "Businesses",
-        "Services",
-        "Service Requests",
+        "Executive Overview",
         "Consultations",
-        "Documents",
-        "Compliance Management",
-        "Notifications"
+        "Filings & Vault",
+        "Clients & Enquiries",
+        "Services & Pricing"
       ];
 
-  const [activeTab, setActiveTab] = useState("Dashboard");
+  const [activeTab, setActiveTab] = useState("Executive Overview");
 
   const [services, setServices] = useState(getDynamicServices());
   const [requests, setRequests] = useState([]);
@@ -1947,6 +2075,7 @@ function AdminDashboard() {
   const [vaultDocs, setVaultDocs] = useState([]);
   const [businesses, setBusinesses] = useState([]);
   const [staffMembers, setStaffMembers] = useState([]);
+  const [revokedClients, setRevokedClients] = useState([]);
   const [payments, setPayments] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
   const [activities, setActivities] = useState([]);
@@ -1997,9 +2126,57 @@ function AdminDashboard() {
     setBlockedSlotKeys(JSON.parse(localStorage.getItem("ashcombe_blocked_slots") || "[]"));
     setVaultDocs(JSON.parse(localStorage.getItem("ashcombe_vault_docs") || "[]"));
     setBusinesses(JSON.parse(localStorage.getItem("ashcombe_businesses") || "[]"));
+    setRevokedClients(JSON.parse(localStorage.getItem("ashcombe_revoked_clients") || "[]"));
     setPayments(JSON.parse(localStorage.getItem("ashcombe_payments") || "[]"));
     setEnquiries(JSON.parse(localStorage.getItem("ashcombe_enquiries") || "[]"));
     setActivities(JSON.parse(localStorage.getItem("ashcombe_activity") || "[]"));
+
+    // Merge live backend consultations & documents if connected
+    fetch(`${API_BASE_URL}/consultations`, { headers: getAuthHeaders() })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((rows) => {
+        if (Array.isArray(rows) && rows.length > 0) {
+          setConsultations(
+            rows.map((r) => ({
+              id: r.booking_reference || `CONS-${r.id}`,
+              dbId: r.id,
+              fullName: r.client_name,
+              phone: r.client_phone,
+              category: r.category,
+              bookingDate: r.slot_date,
+              timeSlot: r.slot_time,
+              format: r.meeting_format,
+              assignedConsultant: r.advisor_name || VERIFIED_ADVISORS[0].name,
+              status: r.status || "Confirmed"
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+
+    fetch(`${API_BASE_URL}/documents`, { headers: getAuthHeaders() })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((docs) => {
+        if (Array.isArray(docs) && docs.length > 0) {
+          setVaultDocs((prev) => {
+            const localOnly = prev.filter((p) => !docs.some((d) => d.doc_name === p.fileName));
+            const mappedApiDocs = docs.map((d) => ({
+              id: `API-DOC-${d.id}`,
+              fileName: d.doc_name,
+              category: d.category || "Client Vault Document",
+              businessName: d.client_name || "Client Entity",
+              clientEmail: d.client_email || "",
+              requestId: "Vault",
+              uploadedBy: d.client_name || "Client",
+              verifiedByQcs: Boolean(d.verified),
+              uploadDate: d.issue_date || "Recently",
+              expiryDate: d.expiry_date || ""
+            }));
+            return [...mappedApiDocs, ...localOnly];
+          });
+        }
+      })
+      .catch(() => {});
 
     const savedStaff = JSON.parse(localStorage.getItem("ashcombe_staff") || "null");
     if (savedStaff && savedStaff.length > 0) {
@@ -2030,11 +2207,10 @@ function AdminDashboard() {
     }
   }, []);
 
-  if (!adminUser || adminUser.role !== "admin") return null;
+  if (!isStaff) return null;
 
   const handleLogout = () => {
-    localStorage.removeItem("ashcombe_token");
-    localStorage.removeItem("ashcombe_user");
+    clearSessionUser();
     navigate("/admin-login");
   };
 
@@ -2098,7 +2274,20 @@ function AdminDashboard() {
     }
   };
 
-  const updateConsultationField = (id, field, value) => {
+  const updateConsultationField = async (id, field, value) => {
+    const target = consultations.find((c) => c.id === id);
+    if (target?.dbId && field === "status") {
+      try {
+        await fetch(`${API_BASE_URL}/consultations/${target.dbId}/status`, {
+          method: "PATCH",
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ status: value })
+        });
+      } catch {
+        // Fallback to local state
+      }
+    }
+
     const updated = consultations.map((c) => (c.id === id ? { ...c, [field]: value } : c));
     setConsultations(updated);
     localStorage.setItem("ashcombe_consultations", JSON.stringify(updated));
@@ -2164,18 +2353,38 @@ function AdminDashboard() {
     localStorage.setItem("ashcombe_vault_docs", JSON.stringify(updated));
   };
 
-  const handleOnboardStaff = (e) => {
+  const handleOnboardStaff = async (e) => {
     e.preventDefault();
     if (!isSuperAdmin) return;
+    const cleanEmail = newStaffForm.email.trim().toLowerCase();
+
+    // Persist consultant/admin account to Aiven MySQL backend as well
+    try {
+      await fetch(`${API_BASE_URL}/admin/staff`, {
+        method: "POST",
+        headers: getAuthHeaders(),
+        body: JSON.stringify({
+          fullName: newStaffForm.fullName.trim(),
+          email: cleanEmail,
+          role: newStaffForm.role === "Super Admin" ? "admin" : "consultant",
+          password: newStaffForm.tempPassword
+        })
+      });
+    } catch {
+      // Non-blocking fallback
+    }
+
     const newMember = {
       id: `STF-${Math.floor(100 + Math.random() * 900)}`,
       ...newStaffForm,
-      active: true
+      email: cleanEmail,
+      active: true,
+      revoked: false
     };
     const updated = [...staffMembers, newMember];
     setStaffMembers(updated);
     localStorage.setItem("ashcombe_staff", JSON.stringify(updated));
-    logPlatformActivity(`Onboarded Sub-Admin/Staff ${newStaffForm.fullName} as ${newStaffForm.role}`);
+    logPlatformActivity(`Onboarded Staff ${newStaffForm.fullName} (${cleanEmail}) as ${newStaffForm.role}`);
     setNewStaffForm({
       fullName: "",
       email: "",
@@ -2183,6 +2392,45 @@ function AdminDashboard() {
       specialty: "Corporate & CAC Filings",
       tempPassword: ""
     });
+  };
+
+  const handleToggleStaffAccess = (staffId) => {
+    if (!isSuperAdmin) return;
+    const updated = staffMembers.map((st) => {
+      if (st.id !== staffId) return st;
+      const nextActive = st.active === false ? true : false;
+      logPlatformActivity(
+        `${nextActive ? "Restored" : "Revoked"} portal access for staff ${st.fullName} (${st.email})`
+      );
+      return { ...st, active: nextActive, revoked: !nextActive };
+    });
+    setStaffMembers(updated);
+    localStorage.setItem("ashcombe_staff", JSON.stringify(updated));
+  };
+
+  const handleRemoveStaffAccount = (staffId) => {
+    if (!isSuperAdmin) return;
+    const target = staffMembers.find((s) => s.id === staffId);
+    const updated = staffMembers.filter((s) => s.id !== staffId);
+    setStaffMembers(updated);
+    localStorage.setItem("ashcombe_staff", JSON.stringify(updated));
+    if (target) {
+      logPlatformActivity(`Removed staff account ${target.fullName} (${target.email})`);
+    }
+  };
+
+  const handleToggleClientAccess = (clientEmail) => {
+    if (!isSuperAdmin || !clientEmail) return;
+    const normEmail = clientEmail.trim().toLowerCase();
+    const exists = revokedClients.includes(normEmail);
+    const updated = exists
+      ? revokedClients.filter((e) => e !== normEmail)
+      : [...revokedClients, normEmail];
+    setRevokedClients(updated);
+    localStorage.setItem("ashcombe_revoked_clients", JSON.stringify(updated));
+    logPlatformActivity(
+      `${exists ? "Restored" : "Revoked"} client portal access for ${normEmail}`
+    );
   };
 
   const handleRecordPayment = (e) => {
@@ -2210,28 +2458,34 @@ function AdminDashboard() {
   const totalRevenue = payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
   const activeRequestsCount = requests.filter((r) => r.status !== "Completed").length;
   const completedJobsCount = requests.filter((r) => r.status === "Completed").length;
-  const pendingDocsCount = requests.filter((r) => r.status === "Awaiting documents").length;
-  const outstandingPaymentsCount = requests.filter((r) => r.paymentStatus !== "Paid").length;
   const upcomingConsultationsCount = consultations.filter(
     (c) => c.status !== "Completed" && c.status !== "Cancelled"
   ).length;
 
   const uniqueClientEmails = Array.from(
-    new Set([...requests.map((r) => r.email), ...businesses.map((b) => b.ownerEmail)].filter(Boolean))
+    new Set(
+      [
+        ...requests.map((r) => r.email),
+        ...businesses.map((b) => b.ownerEmail),
+        ...vaultDocs.map((d) => d.clientEmail)
+      ]
+        .filter(Boolean)
+        .map((e) => e.trim().toLowerCase())
+    )
   );
 
   const selectedRequest = requests.find((r) => r.id === selectedReqId);
 
   return (
-    <div className="admin-layout" style={{ minHeight: "100vh" }}>
-      <aside className="admin-sidebar">
+    <div className="admin-layout" style={{ minHeight: "100vh", background: "#F4F6F9" }}>
+      <aside className="admin-sidebar" style={{ background: "linear-gradient(180deg, #07192C 0%, #10243A 100%)" }}>
         <div>
-          <div style={{ marginBottom: "1.25rem", paddingBottom: "1rem", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
-            <div style={{ fontWeight: 800, color: "#C8A96B", fontSize: "1rem", letterSpacing: "0.04em" }}>
-              ASHCOMBE BY QCS
+          <div style={{ marginBottom: "1.35rem", paddingBottom: "1rem", borderBottom: "1px solid rgba(255,255,255,0.12)" }}>
+            <div style={{ fontWeight: 800, color: "#C8A96B", fontSize: "0.75rem", letterSpacing: "0.1em", textTransform: "uppercase" }}>
+              Queen Corporate Services Ltd
             </div>
-            <div style={{ fontSize: "0.78rem", color: "#94A3B8" }}>
-              {isSupportOfficer ? "Client Support Desk" : "Executive Command Centre"}
+            <div style={{ fontWeight: 800, color: "#FFFFFF", fontSize: "1.05rem", marginTop: "0.15rem" }}>
+              QCS Command Centre
             </div>
           </div>
 
@@ -2244,13 +2498,13 @@ function AdminDashboard() {
                 onClick={() => setActiveTab(tab)}
               >
                 <span>{tab}</span>
-                {tab === "Service Requests" && requests.length > 0 && (
-                  <span style={{ fontSize: "0.72rem", padding: "0.1rem 0.45rem", borderRadius: "999px", background: "rgba(255,255,255,0.18)" }}>
-                    {requests.length}
+                {tab === "Filings & Vault" && (requests.length + vaultDocs.length) > 0 && (
+                  <span style={{ fontSize: "0.72rem", padding: "0.1rem 0.5rem", borderRadius: "999px", background: "rgba(200,169,107,0.22)", color: "#F3D999" }}>
+                    {requests.length + vaultDocs.length}
                   </span>
                 )}
                 {tab === "Consultations" && upcomingConsultationsCount > 0 && (
-                  <span style={{ fontSize: "0.72rem", padding: "0.1rem 0.45rem", borderRadius: "999px", background: "rgba(200,169,107,0.3)", color: "#C8A96B" }}>
+                  <span style={{ fontSize: "0.72rem", padding: "0.1rem 0.5rem", borderRadius: "999px", background: "rgba(200,169,107,0.22)", color: "#F3D999" }}>
                     {upcomingConsultationsCount}
                   </span>
                 )}
@@ -2260,452 +2514,116 @@ function AdminDashboard() {
         </div>
 
         <div style={{ borderTop: "1px solid rgba(255,255,255,0.12)", paddingTop: "1rem", marginTop: "1.5rem" }}>
-          <div style={{ fontSize: "0.78rem", color: "#94A3B8", marginBottom: "0.6rem" }}>
-            Signed in: <strong style={{ color: "#FFFFFF" }}>{adminUser?.fullName || "QCS Admin"}</strong>
-            <div>Role: <span style={{ color: "#C8A96B", fontWeight: 700 }}>{currentStaffRole}</span></div>
+          <div style={{ fontSize: "0.78rem", color: "#94A3B8", marginBottom: "0.65rem" }}>
+            <strong style={{ color: "#FFFFFF", display: "block" }}>{adminUser?.fullName || "QCS Admin"}</strong>
+            <span style={{ color: "#C8A96B", fontWeight: 700 }}>{currentStaffRole}</span>
           </div>
-          <button type="button" onClick={handleLogout} className="btn-outline" style={{ width: "100%", fontSize: "0.82rem", color: "#FFFFFF", borderColor: "rgba(255,255,255,0.3)" }}>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="btn-outline"
+            style={{ width: "100%", fontSize: "0.82rem", color: "#FFFFFF", borderColor: "rgba(200,169,107,0.45)" }}
+          >
             Sign Out Securely
           </button>
         </div>
       </aside>
 
-      <main className="admin-main">
-        {activeTab === "Dashboard" && (
+      <main className="admin-main" style={{ padding: "2rem 2.25rem" }}>
+        {activeTab === "Executive Overview" && (
           <div>
-            <h1 className="section-heading" style={{ fontSize: "1.75rem" }}>
-              {isSupportOfficer ? "QCS Client Support & Intake Desk" : "QCS Operations Control Centre"}
-            </h1>
-            <p className="card-text">
-              {isSupportOfficer
-                ? "Front-desk workspace: manage client enquiries, consultation schedules, and initial service request intake."
-                : "Real-time overview of clients, active filings, consultations, compliance tasks, and revenue."}
-            </p>
-
-            <div className="kpi-grid">
-              <div className="kpi-card">
-                <div className="kpi-label">Total Clients</div>
-                <div className="kpi-value">{uniqueClientEmails.length}</div>
-                <div className="kpi-hint">Registered clients</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Active Requests</div>
-                <div className="kpi-value">{activeRequestsCount}</div>
-                <div className="kpi-hint">Jobs being processed</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-label">Consultations</div>
-                <div className="kpi-value">{upcomingConsultationsCount}</div>
-                <div className="kpi-hint">Upcoming bookings (WAT)</div>
-              </div>
-              {isSuperAdmin ? (
-                <div className="kpi-card">
-                  <div className="kpi-label">Revenue</div>
-                  <div className="kpi-value">₦{totalRevenue.toLocaleString()}</div>
-                  <div className="kpi-hint">Recorded payments</div>
-                </div>
-              ) : (
-                <div className="kpi-card">
-                  <div className="kpi-label">New Enquiries</div>
-                  <div className="kpi-value">{enquiries.length}</div>
-                  <div className="kpi-hint">Client contact messages</div>
-                </div>
-              )}
-            </div>
-
-            {isSuperAdmin && (
-              <div className="kpi-sub-grid">
-                <div className="kpi-card">
-                  <div className="kpi-label">New Enquiries</div>
-                  <div className="kpi-value" style={{ fontSize: "1.35rem" }}>{enquiries.length}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Pending Client Documents</div>
-                  <div className="kpi-value" style={{ fontSize: "1.35rem" }}>{pendingDocsCount}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Outstanding Payments</div>
-                  <div className="kpi-value" style={{ fontSize: "1.35rem" }}>{outstandingPaymentsCount}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Completed Jobs</div>
-                  <div className="kpi-value" style={{ fontSize: "1.35rem" }}>{completedJobsCount}</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Overdue Follow-Ups</div>
-                  <div className="kpi-value" style={{ fontSize: "1.35rem" }}>0</div>
-                </div>
-                <div className="kpi-card">
-                  <div className="kpi-label">Active Subscriptions</div>
-                  <div className="kpi-value" style={{ fontSize: "1.35rem" }}>0</div>
-                </div>
-              </div>
-            )}
-
-            <div className="card">
-              <h3 className="card-title">Recent Platform Activity</h3>
-              {activities.length === 0 ? (
-                <p className="card-text" style={{ marginBottom: 0 }}>
-                  Activity logs will appear here automatically as clients register, submit requests, book consultations, upload documents, and complete payments.
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", flexWrap: "wrap", gap: "1rem", marginBottom: "1.5rem" }}>
+              <div>
+                <span className="section-kicker" style={{ marginBottom: "0.2rem" }}>Executive Operations</span>
+                <h1 className="section-heading" style={{ fontSize: "1.75rem", marginBottom: "0.2rem" }}>
+                  {isSupportOfficer ? "QCS Client Support & Intake Desk" : "QCS Executive Command Centre"}
+                </h1>
+                <p style={{ color: "#5A687D", fontSize: "0.9rem" }}>
+                  Structured oversight of client appointments, vault documents, filings, and access controls.
                 </p>
-              ) : (
-                <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.65rem" }}>
-                  {activities.map((act) => (
-                    <li key={act.id} style={{ padding: "0.65rem 0.85rem", background: "#F8FAFC", borderRadius: "8px", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "0.5rem", fontSize: "0.88rem" }}>
-                      <span>• {act.text}</span>
-                      <span style={{ color: "#5A687D", fontSize: "0.8rem" }}>{act.time}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === "Clients" && (
-          <div className="card">
-            <h2 className="card-title">Client Directory & Profiles</h2>
-            <p className="card-text">View registered clients, contact details, linked businesses, and service request history.</p>
-            {uniqueClientEmails.length === 0 ? (
-              <p className="card-text">No client profiles recorded yet.</p>
-            ) : (
-              <div className="data-table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Client Name</th>
-                      <th>Email & Phone</th>
-                      <th>Linked Businesses</th>
-                      <th>Requests</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {uniqueClientEmails.map((email) => {
-                      const req = requests.find((r) => r.email === email);
-                      const clientBiz = businesses.filter((b) => b.ownerEmail === email);
-                      const reqCount = requests.filter((r) => r.email === email).length;
-                      return (
-                        <tr key={email}>
-                          <td><strong>{req?.applicantName || "Registered Client"}</strong></td>
-                          <td>{email}<br /><span style={{ color: "#5A687D" }}>{req?.phone || "—"}</span></td>
-                          <td>{clientBiz.map((b) => b.name).join(", ") || req?.existingBusiness || "—"}</td>
-                          <td>{reqCount} filing(s)</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
               </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === "Businesses" && (
-          <div className="card">
-            <h2 className="card-title">Registered Entities & Multi-Business Accounts</h2>
-            <p className="card-text">Manage all BN, LTD, NGO, and Ltd/Gte entities linked across client workspaces.</p>
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Business Name</th>
-                    <th>Type</th>
-                    <th>CAC / RC Number</th>
-                    <th>Account Owner</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {businesses.map((b) => (
-                    <tr key={b.id}>
-                      <td><strong>{b.name}</strong></td>
-                      <td><span className="status-badge badge-blue">{b.type}</span></td>
-                      <td>{b.rc}</td>
-                      <td>{b.ownerEmail}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <button
+                type="button"
+                onClick={() => setActiveTab("Filings & Vault")}
+                className="btn-primary"
+                style={{ fontSize: "0.85rem" }}
+              >
+                Open Client Vault ({vaultDocs.length} Docs) →
+              </button>
             </div>
-          </div>
-        )}
 
-        {activeTab === "Services" && !isSupportOfficer && (
-          <div>
-            <div className="card" style={{ marginBottom: "1.5rem" }}>
-              <h2 className="card-title">
-                {isSuperAdmin ? "Service Catalogue & Dynamic Price Editor" : "Service Catalogue (Read-Only)"}
-              </h2>
-              <p className="card-text">
-                {isSuperAdmin
-                  ? "Edit QCS service prices, toggle Active/Inactive visibility, or add new services without touching website code."
-                  : "View current QCS service fees and timelines. Only Super Admin can edit prices."}
-              </p>
-              <div className="data-table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Service Name</th>
-                      <th>Category</th>
-                      <th>Price (₦)</th>
-                      <th>Est. Period</th>
-                      <th>Status</th>
-                      {isSuperAdmin && <th>Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {services.map((srv) => (
-                      <tr key={srv.slug}>
-                        <td><strong>{srv.title}</strong></td>
-                        <td>{srv.category || srv.stage}</td>
-                        <td>
-                          {isSuperAdmin ? (
-                            <input
-                              type="number"
-                              className="form-input"
-                              style={{ width: "130px", padding: "0.4rem" }}
-                              value={srv.price || 0}
-                              onChange={(e) => handleUpdateServicePrice(srv.slug, e.target.value)}
-                            />
-                          ) : (
-                            <strong>₦{Number(srv.price || 0).toLocaleString()}</strong>
-                          )}
-                        </td>
-                        <td>{srv.estimatedPeriod || "3–7 Days"}</td>
-                        <td>
-                          <span className={`status-badge ${srv.active !== false ? "badge-green" : "badge-red"}`}>
-                            {srv.active !== false ? "Active" : "Inactive"}
+            <div className="kpi-grid" style={{ marginBottom: "1.75rem" }}>
+              <div className="kpi-card" style={{ borderTop: "3px solid #10243A" }}>
+                <div className="kpi-label">Clients & Entities</div>
+                <div className="kpi-value">{uniqueClientEmails.length}</div>
+                <div className="kpi-hint">{businesses.length} registered entities</div>
+              </div>
+              <div className="kpi-card" style={{ borderTop: "3px solid #C8A96B" }}>
+                <div className="kpi-label">Active Filings</div>
+                <div className="kpi-value">{activeRequestsCount}</div>
+                <div className="kpi-hint">{completedJobsCount} completed</div>
+              </div>
+              <div className="kpi-card" style={{ borderTop: "3px solid #315E9B" }}>
+                <div className="kpi-label">Upcoming Sessions</div>
+                <div className="kpi-value">{upcomingConsultationsCount}</div>
+                <div className="kpi-hint">Africa/Lagos (WAT)</div>
+              </div>
+              <div className="kpi-card" style={{ borderTop: "3px solid #15803D" }}>
+                <div className="kpi-label">Vault Documents</div>
+                <div className="kpi-value">{vaultDocs.length}</div>
+                <div className="kpi-hint">Client & QCS files</div>
+              </div>
+            </div>
+
+            <div className="grid-2" style={{ alignItems: "start" }}>
+              <div className="card">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
+                  <h3 className="card-title" style={{ marginBottom: 0 }}>Recent Client Vault Uploads</h3>
+                  <button type="button" className="btn-outline btn-sm" onClick={() => setActiveTab("Filings & Vault")}>
+                    View All Vault Files
+                  </button>
+                </div>
+                {vaultDocs.length === 0 ? (
+                  <p className="card-text" style={{ marginBottom: 0 }}>
+                    No documents uploaded yet. Files uploaded by clients on their dashboard appear here automatically.
+                  </p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+                    {vaultDocs.slice(0, 4).map((doc) => (
+                      <div key={doc.id} style={{ padding: "0.75rem", background: "#F8FAFC", borderRadius: "8px", border: "1px solid #E2E8F0" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                          <strong style={{ fontSize: "0.88rem" }}>{doc.fileName}</strong>
+                          <span className={`status-badge ${doc.verifiedByQcs ? "badge-green" : "badge-blue"}`}>
+                            {doc.verifiedByQcs ? "Verified" : doc.uploadedBy || "Client"}
                           </span>
-                        </td>
-                        {isSuperAdmin && (
-                          <td>
-                            <button
-                              type="button"
-                              className="btn-outline btn-sm"
-                              onClick={() => handleToggleServiceActive(srv.slug)}
-                            >
-                              {srv.active !== false ? "Deactivate" : "Activate"}
-                            </button>
-                          </td>
-                        )}
-                      </tr>
+                        </div>
+                        <div style={{ fontSize: "0.78rem", color: "#5A687D", marginTop: "0.2rem" }}>
+                          {doc.businessName} • {doc.clientEmail || "Client Vault"} • {doc.uploadDate}
+                        </div>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="card">
+                <h3 className="card-title">Recent System & Access Activity</h3>
+                {activities.length === 0 ? (
+                  <p className="card-text" style={{ marginBottom: 0 }}>
+                    Live audit trail for bookings, vault uploads, and access changes.
+                  </p>
+                ) : (
+                  <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+                    {activities.slice(0, 6).map((act) => (
+                      <li key={act.id} style={{ padding: "0.6rem 0.8rem", background: "#F8FAFC", borderRadius: "8px", display: "flex", justifyContent: "space-between", gap: "0.5rem", fontSize: "0.84rem" }}>
+                        <span>{act.text}</span>
+                        <span style={{ color: "#5A687D", fontSize: "0.76rem", whiteSpace: "nowrap" }}>{act.time}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             </div>
-
-            {isSuperAdmin && (
-              <div className="card" style={{ maxWidth: "680px" }}>
-                <h3 className="card-title">Add New Corporate / Regulatory Service</h3>
-                <form onSubmit={handleCreateService}>
-                  <div className="grid-2">
-                    <div className="form-group">
-                      <label className="form-label">Service Name *</label>
-                      <input
-                        type="text"
-                        required
-                        className="form-input"
-                        value={newServiceForm.title}
-                        onChange={(e) => setNewServiceForm({ ...newServiceForm, title: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Category *</label>
-                      <select
-                        className="form-select"
-                        value={newServiceForm.category}
-                        onChange={(e) => setNewServiceForm({ ...newServiceForm, category: e.target.value })}
-                      >
-                        {SERVICE_CATEGORIES.map((cat) => (
-                          <option key={cat} value={cat}>{cat}</option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-                  <div className="grid-3">
-                    <div className="form-group">
-                      <label className="form-label">Price (₦) *</label>
-                      <input
-                        type="number"
-                        required
-                        className="form-input"
-                        value={newServiceForm.price}
-                        onChange={(e) => setNewServiceForm({ ...newServiceForm, price: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Est. Processing Period</label>
-                      <input
-                        type="text"
-                        className="form-input"
-                        value={newServiceForm.estimatedPeriod}
-                        onChange={(e) => setNewServiceForm({ ...newServiceForm, estimatedPeriod: e.target.value })}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Consultation</label>
-                      <select
-                        className="form-select"
-                        value={newServiceForm.consultationMode}
-                        onChange={(e) => setNewServiceForm({ ...newServiceForm, consultationMode: e.target.value })}
-                      >
-                        <option value="Optional">Optional</option>
-                        <option value="Recommended">Recommended</option>
-                        <option value="Required">Required</option>
-                      </select>
-                    </div>
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Service Description *</label>
-                    <textarea
-                      rows={3}
-                      required
-                      className="form-textarea"
-                      value={newServiceForm.summary}
-                      onChange={(e) => setNewServiceForm({ ...newServiceForm, summary: e.target.value })}
-                    />
-                  </div>
-                  <button type="submit" className="btn-primary">Publish Service to Catalogue</button>
-                </form>
-              </div>
-            )}
-          </div>
-        )}
-
-        {activeTab === "Service Requests" && (
-          <div>
-            <div className="card">
-              <h2 className="card-title">Service Request Management (7-Stage Workflow)</h2>
-              <p className="card-text">
-                Open any application to inspect client intake details, update workflow status, add internal notes, or post client updates.
-              </p>
-
-              {requests.length === 0 ? (
-                <p className="card-text">No service requests submitted yet.</p>
-              ) : (
-                <div className="data-table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Ref #</th>
-                        <th>Service & Client</th>
-                        <th>Assigned Staff</th>
-                        {isSuperAdmin && <th>Payment</th>}
-                        <th>Workflow Status</th>
-                        <th>Inspect</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {requests.map((req) => (
-                        <tr key={req.id}>
-                          <td><strong>{req.id}</strong><br /><span style={{ fontSize: "0.78rem", color: "#5A687D" }}>{req.createdAt}</span></td>
-                          <td>
-                            <strong>{req.serviceTitle}</strong>
-                            <div style={{ fontSize: "0.82rem", color: "#5A687D" }}>
-                              {req.applicantName} ({req.email})
-                            </div>
-                          </td>
-                          <td>
-                            <select
-                              className="form-select"
-                              style={{ padding: "0.4rem", fontSize: "0.82rem" }}
-                              value={req.assignedStaff || "Unassigned"}
-                              onChange={(e) => updateRequestField(req.id, "assignedStaff", e.target.value)}
-                            >
-                              <option value="Unassigned">Unassigned</option>
-                              {staffMembers.map((st) => (
-                                <option key={st.id} value={st.fullName}>{st.fullName}</option>
-                              ))}
-                            </select>
-                          </td>
-                          {isSuperAdmin && (
-                            <td>
-                              <select
-                                className="form-select"
-                                style={{ padding: "0.4rem", fontSize: "0.82rem" }}
-                                value={req.paymentStatus || "Unpaid"}
-                                onChange={(e) => updateRequestField(req.id, "paymentStatus", e.target.value)}
-                              >
-                                <option value="Unpaid">Unpaid</option>
-                                <option value="Paid">Paid</option>
-                                <option value="Part Paid">Part Paid</option>
-                              </select>
-                            </td>
-                          )}
-                          <td>
-                            <select
-                              className="form-select"
-                              style={{ padding: "0.4rem", fontSize: "0.82rem" }}
-                              value={req.status}
-                              onChange={(e) => updateRequestField(req.id, "status", e.target.value)}
-                            >
-                              {REQUEST_STATUS_FLOW.map((st) => (
-                                <option key={st.status} value={st.status}>{st.status}</option>
-                              ))}
-                            </select>
-                          </td>
-                          <td>
-                            <button
-                              type="button"
-                              className="btn-primary btn-sm"
-                              onClick={() => setSelectedReqId(req.id)}
-                            >
-                              Open
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-
-            {selectedRequest && (
-              <div className="card" style={{ marginTop: "1.5rem", border: "2px solid #10243A" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
-                  <div>
-                    <span className="card-tag">Application Inspector • {selectedRequest.id}</span>
-                    <h3 className="card-title" style={{ marginBottom: 0 }}>{selectedRequest.serviceTitle}</h3>
-                  </div>
-                  <button type="button" className="modal-close-btn" onClick={() => setSelectedReqId(null)}>✕</button>
-                </div>
-
-                <div className="grid-2">
-                  <div>
-                    <p><strong>Client Name:</strong> {selectedRequest.applicantName}</p>
-                    <p><strong>Email / Phone:</strong> {selectedRequest.email} • {selectedRequest.phone}</p>
-                    <p><strong>Entity / RC:</strong> {selectedRequest.existingBusiness}</p>
-                    <div style={{ background: "#F8FAFC", padding: "0.85rem", borderRadius: "8px", marginTop: "0.75rem", fontSize: "0.85rem" }}>
-                      <strong>Submitted Form Details:</strong>
-                      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", marginTop: "0.35rem" }}>
-                        {JSON.stringify(selectedRequest.details, null, 2)}
-                      </pre>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="form-group">
-                      <label className="form-label">Internal Staff Notes (Private to QCS)</label>
-                      <textarea
-                        rows={2}
-                        className="form-textarea"
-                        value={selectedRequest.internalNotes || ""}
-                        onChange={(e) => updateRequestField(selectedRequest.id, "internalNotes", e.target.value)}
-                      />
-                    </div>
-                    <div className="form-group">
-                      <label className="form-label">Client-Facing Status Update Message</label>
-                      <textarea
-                        rows={2}
-                        className="form-textarea"
-                        value={selectedRequest.clientUpdateNote || ""}
-                        onChange={(e) => updateRequestField(selectedRequest.id, "clientUpdateNote", e.target.value)}
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         )}
 
@@ -2714,7 +2632,7 @@ function AdminDashboard() {
             <div className="card" style={{ marginBottom: "1.5rem" }}>
               <h2 className="card-title">Consultation Bookings (Africa/Lagos Time Zone)</h2>
               <p className="card-text">
-                Booked slots are automatically locked on the front-end. Setting status to <strong>Cancelled</strong> frees the slot immediately, or you can manually disable specific date + time slots below.
+                Manage scheduled consultations, assign advisors, and cancel bookings to free slots immediately.
               </p>
 
               {consultations.length === 0 ? (
@@ -2804,7 +2722,7 @@ function AdminDashboard() {
               <div className="card">
                 <h3 className="card-title">Disable / Enable Specific Date & Time Slots</h3>
                 <p className="card-text">
-                  Select any upcoming date to view booked slots and manually disable/block slots so no client can pick them.
+                  Select any upcoming date to block or re-open slots so clients cannot book unavailable windows.
                 </p>
                 <div className="form-group">
                   <label className="form-label">Select Date to Manage</label>
@@ -2895,195 +2813,63 @@ function AdminDashboard() {
           </div>
         )}
 
-        {activeTab === "Documents" && !isSupportOfficer && (
-          <div className="grid-2" style={{ alignItems: "start" }}>
-            <div className="card">
-              <h2 className="card-title">Central QCS Document Vault</h2>
+        {activeTab === "Filings & Vault" && (
+          <div>
+            {/* Client Document Vault Access Section */}
+            <div className="card" style={{ marginBottom: "1.5rem", borderTop: "4px solid #10243A" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.75rem", marginBottom: "0.75rem" }}>
+                <div>
+                  <span className="card-tag">Client Document Vault Inspector</span>
+                  <h2 className="card-title" style={{ marginBottom: 0 }}>
+                    Documents Uploaded by Clients &amp; QCS ({vaultDocs.length})
+                  </h2>
+                </div>
+              </div>
               <p className="card-text">
-                Authorized QCS staff can inspect client-uploaded documents, mark records as QCS Verified, and track renewal dates.
+                Inspect every document uploaded by clients on their Client Dashboard, verify statutory records, or publish completed certificates directly into a client&apos;s vault.
               </p>
 
               {vaultDocs.length === 0 ? (
-                <p className="card-text">No documents uploaded to the Vault yet.</p>
-              ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}>
-                  {vaultDocs.map((doc) => (
-                    <div key={doc.id} style={{ padding: "0.9rem", border: "1px solid #E2E8F0", borderRadius: "8px" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                        <strong>{doc.fileName}</strong>
-                        <button
-                          type="button"
-                          className={`btn-sm ${doc.verifiedByQcs ? "btn-primary" : "btn-outline"}`}
-                          onClick={() => toggleDocVerified(doc.id)}
-                        >
-                          {doc.verifiedByQcs ? "✓ QCS Verified" : "Mark Verified"}
-                        </button>
-                      </div>
-                      <div style={{ fontSize: "0.82rem", color: "#5A687D", marginTop: "0.3rem" }}>
-                        Business: {doc.businessName} • Category: {doc.category} • By: {doc.uploadedBy} ({doc.uploadDate})
-                        {doc.expiryDate ? ` • Expiry: ${doc.expiryDate}` : ""}
-                      </div>
-                    </div>
-                  ))}
+                <div style={{ padding: "1rem", background: "#F8FAFC", borderRadius: "8px", fontSize: "0.9rem", color: "#5A687D" }}>
+                  No documents in the vault yet. Whenever a client uploads a file in their Client Dashboard or during a service request, it appears here immediately.
                 </div>
-              )}
-            </div>
-
-            <div className="card">
-              <h3 className="card-title">Upload Completed Certificate to Client Vault</h3>
-              <p className="card-text">Deliver completed CAC Certificates, Status Reports, TINs, or TCCs directly to a client’s secure vault.</p>
-              <form onSubmit={handleAdminUploadDoc}>
-                <div className="form-group">
-                  <label className="form-label">Select File *</label>
-                  <input
-                    type="file"
-                    required
-                    className="form-input"
-                    onChange={(e) => setAdminDocForm({ ...adminDocForm, fileName: e.target.files?.[0]?.name || "" })}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Document Category *</label>
-                  <select
-                    className="form-select"
-                    value={adminDocForm.category}
-                    onChange={(e) => setAdminDocForm({ ...adminDocForm, category: e.target.value })}
-                  >
-                    <option value="Completed CAC Certificate">Completed CAC Certificate</option>
-                    <option value="CAC Status Report & MEMART">CAC Status Report & MEMART</option>
-                    <option value="TIN / Tax Clearance Certificate">TIN / Tax Clearance Certificate</option>
-                    <option value="SCUML / Regulatory Certificate">SCUML / Regulatory Certificate</option>
-                    <option value="Trademark Certificate">Trademark Certificate</option>
-                  </select>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Business Name *</label>
-                  <input
-                    type="text"
-                    required
-                    className="form-input"
-                    value={adminDocForm.businessName}
-                    onChange={(e) => setAdminDocForm({ ...adminDocForm, businessName: e.target.value })}
-                  />
-                </div>
-                <div className="grid-2">
-                  <div className="form-group">
-                    <label className="form-label">Client Email *</label>
-                    <input
-                      type="email"
-                      required
-                      className="form-input"
-                      value={adminDocForm.clientEmail}
-                      onChange={(e) => setAdminDocForm({ ...adminDocForm, clientEmail: e.target.value })}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">Expiry / Renewal Date (Optional)</label>
-                    <input
-                      type="date"
-                      className="form-input"
-                      value={adminDocForm.expiryDate}
-                      onChange={(e) => setAdminDocForm({ ...adminDocForm, expiryDate: e.target.value })}
-                    />
-                  </div>
-                </div>
-                <button type="submit" className="btn-primary" style={{ width: "100%" }}>
-                  Publish Document to Client Vault
-                </button>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "Compliance Management" && !isSupportOfficer && (
-          <div className="card">
-            <h2 className="card-title">Entity Compliance Monitoring Matrix</h2>
-            <p className="card-text">
-              Verify statutory obligations per business. Regulatory obligations like SCUML are marked strictly based on sector applicability.
-            </p>
-            <div className="data-table-wrap">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Business Entity</th>
-                    <th>CAC Annual Returns</th>
-                    <th>TIN Status</th>
-                    <th>VAT</th>
-                    <th>TCC</th>
-                    <th>SCUML</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {businesses.map((biz) => (
-                    <tr key={biz.id}>
-                      <td><strong>{biz.name}</strong><br /><span style={{ fontSize: "0.78rem" }}>{biz.rc}</span></td>
-                      <td>
-                        <select className="form-select" value={biz.annualReturns} onChange={(e) => updateBusinessCompliance(biz.id, "annualReturns", e.target.value)}>
-                          <option value="Current (QCS Verified)">Current (QCS Verified)</option>
-                          <option value="Due">Due</option>
-                          <option value="Overdue">Overdue</option>
-                          <option value="Unverified (Client Declared)">Unverified (Client Declared)</option>
-                        </select>
-                      </td>
-                      <td>
-                        <select className="form-select" value={biz.tin} onChange={(e) => updateBusinessCompliance(biz.id, "tin", e.target.value)}>
-                          <option value="Verified">Verified</option>
-                          <option value="Unverified">Unverified</option>
-                        </select>
-                      </td>
-                      <td>
-                        <select className="form-select" value={biz.vat} onChange={(e) => updateBusinessCompliance(biz.id, "vat", e.target.value)}>
-                          <option value="Applicable">Applicable</option>
-                          <option value="Not applicable">Not applicable</option>
-                          <option value="Under review">Under review</option>
-                        </select>
-                      </td>
-                      <td>
-                        <select className="form-select" value={biz.tcc} onChange={(e) => updateBusinessCompliance(biz.id, "tcc", e.target.value)}>
-                          <option value="Current">Current</option>
-                          <option value="Expired">Expired</option>
-                          <option value="Not available">Not available</option>
-                        </select>
-                      </td>
-                      <td>
-                        <select className="form-select" value={biz.scuml} onChange={(e) => updateBusinessCompliance(biz.id, "scuml", e.target.value)}>
-                          <option value="Applicable">Applicable</option>
-                          <option value="Not applicable">Not applicable</option>
-                          <option value="Unverified">Unverified</option>
-                        </select>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "Payments & Invoices" && isSuperAdmin && (
-          <div className="grid-2" style={{ alignItems: "start" }}>
-            <div className="card">
-              <h2 className="card-title">Recorded Payments & Receipts</h2>
-              {payments.length === 0 ? (
-                <p className="card-text">No payments recorded yet.</p>
               ) : (
                 <div className="data-table-wrap">
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Ref</th>
-                        <th>Client & Service</th>
-                        <th>Amount</th>
+                        <th>Document Name</th>
+                        <th>Client &amp; Entity</th>
+                        <th>Category &amp; Source</th>
                         <th>Date</th>
+                        <th>Verification</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {payments.map((p) => (
-                        <tr key={p.id}>
-                          <td><strong>{p.reference || p.id}</strong></td>
-                          <td>{p.clientName}<br /><span style={{ fontSize: "0.8rem", color: "#5A687D" }}>{p.serviceTitle}</span></td>
-                          <td><strong>₦{Number(p.amount).toLocaleString()}</strong></td>
-                          <td>{p.date}</td>
+                      {vaultDocs.map((doc) => (
+                        <tr key={doc.id}>
+                          <td><strong>{doc.fileName}</strong></td>
+                          <td>
+                            {doc.businessName || "Client Entity"}
+                            <div style={{ fontSize: "0.78rem", color: "#5A687D" }}>{doc.clientEmail || "—"}</div>
+                          </td>
+                          <td>
+                            {doc.category}
+                            <div style={{ fontSize: "0.78rem", color: "#5A687D" }}>Uploaded by: {doc.uploadedBy || "Client"}</div>
+                          </td>
+                          <td>
+                            {doc.uploadDate}
+                            {doc.expiryDate ? <div style={{ fontSize: "0.76rem", color: "#B45309" }}>Exp: {doc.expiryDate}</div> : null}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className={`btn-sm ${doc.verifiedByQcs ? "btn-primary" : "btn-outline"}`}
+                              onClick={() => toggleDocVerified(doc.id)}
+                            >
+                              {doc.verifiedByQcs ? "✓ QCS Verified" : "Mark Verified"}
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -3092,86 +2878,358 @@ function AdminDashboard() {
               )}
             </div>
 
-            <div className="card">
-              <h3 className="card-title">Record Client Payment / Receipt</h3>
-              <form onSubmit={handleRecordPayment}>
-                <div className="form-group">
-                  <label className="form-label">Client Name *</label>
-                  <input type="text" required className="form-input" value={newPaymentForm.clientName} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, clientName: e.target.value })} />
+            {/* Publish Document to Client Vault */}
+            {!isSupportOfficer && (
+              <div className="card" style={{ marginBottom: "1.5rem" }}>
+                <h3 className="card-title">Publish Completed Certificate to Client Vault</h3>
+                <form onSubmit={handleAdminUploadDoc}>
+                  <div className="grid-3">
+                    <div className="form-group">
+                      <label className="form-label">Select File *</label>
+                      <input
+                        type="file"
+                        required
+                        className="form-input"
+                        onChange={(e) => setAdminDocForm({ ...adminDocForm, fileName: e.target.files?.[0]?.name || "" })}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Document Category *</label>
+                      <select
+                        className="form-select"
+                        value={adminDocForm.category}
+                        onChange={(e) => setAdminDocForm({ ...adminDocForm, category: e.target.value })}
+                      >
+                        <option value="Completed CAC Certificate">Completed CAC Certificate</option>
+                        <option value="CAC Status Report & MEMART">CAC Status Report &amp; MEMART</option>
+                        <option value="TIN / Tax Clearance Certificate">TIN / Tax Clearance Certificate</option>
+                        <option value="SCUML / Regulatory Certificate">SCUML / Regulatory Certificate</option>
+                        <option value="Trademark Certificate">Trademark Certificate</option>
+                      </select>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Business Name *</label>
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        value={adminDocForm.businessName}
+                        onChange={(e) => setAdminDocForm({ ...adminDocForm, businessName: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid-2">
+                    <div className="form-group">
+                      <label className="form-label">Client Email *</label>
+                      <input
+                        type="email"
+                        required
+                        className="form-input"
+                        value={adminDocForm.clientEmail}
+                        onChange={(e) => setAdminDocForm({ ...adminDocForm, clientEmail: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Expiry / Renewal Date (Optional)</label>
+                      <input
+                        type="date"
+                        className="form-input"
+                        value={adminDocForm.expiryDate}
+                        onChange={(e) => setAdminDocForm({ ...adminDocForm, expiryDate: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                  <button type="submit" className="btn-primary">
+                    Publish Document to Client Vault
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* Service Requests Management */}
+            <div className="card" style={{ marginBottom: "1.5rem" }}>
+              <h2 className="card-title">Service Request Filings (7-Stage Workflow)</h2>
+              <p className="card-text">
+                Inspect client applications, assign staff, and update filing status.
+              </p>
+
+              {requests.length === 0 ? (
+                <p className="card-text">No service requests submitted yet.</p>
+              ) : (
+                <div className="data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Ref #</th>
+                        <th>Service &amp; Client</th>
+                        <th>Assigned Staff</th>
+                        {isSuperAdmin && <th>Payment</th>}
+                        <th>Workflow Status</th>
+                        <th>Inspect</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {requests.map((req) => (
+                        <tr key={req.id}>
+                          <td><strong>{req.id}</strong><br /><span style={{ fontSize: "0.78rem", color: "#5A687D" }}>{req.createdAt}</span></td>
+                          <td>
+                            <strong>{req.serviceTitle}</strong>
+                            <div style={{ fontSize: "0.82rem", color: "#5A687D" }}>
+                              {req.applicantName} ({req.email})
+                            </div>
+                          </td>
+                          <td>
+                            <select
+                              className="form-select"
+                              style={{ padding: "0.4rem", fontSize: "0.82rem" }}
+                              value={req.assignedStaff || "Unassigned"}
+                              onChange={(e) => updateRequestField(req.id, "assignedStaff", e.target.value)}
+                            >
+                              <option value="Unassigned">Unassigned</option>
+                              {staffMembers.map((st) => (
+                                <option key={st.id} value={st.fullName}>{st.fullName}</option>
+                              ))}
+                            </select>
+                          </td>
+                          {isSuperAdmin && (
+                            <td>
+                              <select
+                                className="form-select"
+                                style={{ padding: "0.4rem", fontSize: "0.82rem" }}
+                                value={req.paymentStatus || "Unpaid"}
+                                onChange={(e) => updateRequestField(req.id, "paymentStatus", e.target.value)}
+                              >
+                                <option value="Unpaid">Unpaid</option>
+                                <option value="Paid">Paid</option>
+                                <option value="Part Paid">Part Paid</option>
+                              </select>
+                            </td>
+                          )}
+                          <td>
+                            <select
+                              className="form-select"
+                              style={{ padding: "0.4rem", fontSize: "0.82rem" }}
+                              value={req.status}
+                              onChange={(e) => updateRequestField(req.id, "status", e.target.value)}
+                            >
+                              {REQUEST_STATUS_FLOW.map((st) => (
+                                <option key={st.status} value={st.status}>{st.status}</option>
+                              ))}
+                            </select>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn-primary btn-sm"
+                              onClick={() => setSelectedReqId(req.id)}
+                            >
+                              Open
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="form-group">
-                  <label className="form-label">Service / Filing Title *</label>
-                  <input type="text" required className="form-input" value={newPaymentForm.serviceTitle} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, serviceTitle: e.target.value })} />
+              )}
+            </div>
+
+            {selectedRequest && (
+              <div className="card" style={{ marginBottom: "1.5rem", border: "2px solid #10243A" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "1rem" }}>
+                  <div>
+                    <span className="card-tag">Application Inspector • {selectedRequest.id}</span>
+                    <h3 className="card-title" style={{ marginBottom: 0 }}>{selectedRequest.serviceTitle}</h3>
+                  </div>
+                  <button type="button" className="modal-close-btn" onClick={() => setSelectedReqId(null)}>✕</button>
                 </div>
+
                 <div className="grid-2">
-                  <div className="form-group">
-                    <label className="form-label">Amount Paid (₦) *</label>
-                    <input type="number" required className="form-input" value={newPaymentForm.amount} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, amount: e.target.value })} />
+                  <div>
+                    <p><strong>Client Name:</strong> {selectedRequest.applicantName}</p>
+                    <p><strong>Email / Phone:</strong> {selectedRequest.email} • {selectedRequest.phone}</p>
+                    <p><strong>Entity / RC:</strong> {selectedRequest.existingBusiness}</p>
+                    <div style={{ background: "#F8FAFC", padding: "0.85rem", borderRadius: "8px", marginTop: "0.75rem", fontSize: "0.85rem" }}>
+                      <strong>Submitted Form Details:</strong>
+                      <pre style={{ whiteSpace: "pre-wrap", fontFamily: "inherit", marginTop: "0.35rem" }}>
+                        {JSON.stringify(selectedRequest.details, null, 2)}
+                      </pre>
+                    </div>
                   </div>
-                  <div className="form-group">
-                    <label className="form-label">Payment Reference</label>
-                    <input type="text" className="form-input" placeholder="PSK-..." value={newPaymentForm.reference} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, reference: e.target.value })} />
+                  <div>
+                    <div className="form-group">
+                      <label className="form-label">Internal Staff Notes (Private to QCS)</label>
+                      <textarea
+                        rows={2}
+                        className="form-textarea"
+                        value={selectedRequest.internalNotes || ""}
+                        onChange={(e) => updateRequestField(selectedRequest.id, "internalNotes", e.target.value)}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Client-Facing Status Update Message</label>
+                      <textarea
+                        rows={2}
+                        className="form-textarea"
+                        value={selectedRequest.clientUpdateNote || ""}
+                        onChange={(e) => updateRequestField(selectedRequest.id, "clientUpdateNote", e.target.value)}
+                      />
+                    </div>
                   </div>
                 </div>
-                <button type="submit" className="btn-primary" style={{ width: "100%" }}>Record Payment</button>
-              </form>
-            </div>
+              </div>
+            )}
+
+            {/* Compliance Matrix */}
+            {!isSupportOfficer && businesses.length > 0 && (
+              <div className="card">
+                <h3 className="card-title">Entity Compliance Monitoring Matrix</h3>
+                <div className="data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Business Entity</th>
+                        <th>CAC Annual Returns</th>
+                        <th>TIN Status</th>
+                        <th>VAT</th>
+                        <th>TCC</th>
+                        <th>SCUML</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {businesses.map((biz) => (
+                        <tr key={biz.id}>
+                          <td><strong>{biz.name}</strong><br /><span style={{ fontSize: "0.78rem" }}>{biz.rc}</span></td>
+                          <td>
+                            <select className="form-select" value={biz.annualReturns} onChange={(e) => updateBusinessCompliance(biz.id, "annualReturns", e.target.value)}>
+                              <option value="Current (QCS Verified)">Current (QCS Verified)</option>
+                              <option value="Due">Due</option>
+                              <option value="Overdue">Overdue</option>
+                              <option value="Unverified (Client Declared)">Unverified (Client Declared)</option>
+                            </select>
+                          </td>
+                          <td>
+                            <select className="form-select" value={biz.tin} onChange={(e) => updateBusinessCompliance(biz.id, "tin", e.target.value)}>
+                              <option value="Verified">Verified</option>
+                              <option value="Unverified">Unverified</option>
+                            </select>
+                          </td>
+                          <td>
+                            <select className="form-select" value={biz.vat} onChange={(e) => updateBusinessCompliance(biz.id, "vat", e.target.value)}>
+                              <option value="Applicable">Applicable</option>
+                              <option value="Not applicable">Not applicable</option>
+                              <option value="Under review">Under review</option>
+                            </select>
+                          </td>
+                          <td>
+                            <select className="form-select" value={biz.tcc} onChange={(e) => updateBusinessCompliance(biz.id, "tcc", e.target.value)}>
+                              <option value="Current">Current</option>
+                              <option value="Expired">Expired</option>
+                              <option value="Not available">Not available</option>
+                            </select>
+                          </td>
+                          <td>
+                            <select className="form-select" value={biz.scuml} onChange={(e) => updateBusinessCompliance(biz.id, "scuml", e.target.value)}>
+                              <option value="Applicable">Applicable</option>
+                              <option value="Not applicable">Not applicable</option>
+                              <option value="Unverified">Unverified</option>
+                            </select>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
-        {activeTab === "Subscriptions" && isSuperAdmin && (
-          <div className="card">
-            <h2 className="card-title">Ongoing Compliance Monitoring Subscriptions</h2>
-            <p className="card-text">
-              Manage Essential (₦5,000/mo), Professional (₦10,000/mo), and Enterprise compliance monitoring plans separately from statutory one-off government filings.
-            </p>
-            <div className="notice-box">
-              No active recurring subscriptions have been activated yet. When clients opt into a monitoring plan, their billing cycle and monthly compliance summary schedule appear here.
-            </div>
-          </div>
-        )}
-
-        {activeTab === "Staff & Roles" && isSuperAdmin && (
+        {activeTab === "Staff & Access" && isSuperAdmin && (
           <div className="grid-2" style={{ alignItems: "start" }}>
             <div className="card">
-              <h2 className="card-title">QCS Staff, Sub-Admins & Consultants</h2>
-              <p className="card-text">Role-based access permissions and instant password reset across Queen Corporate Services Ltd.</p>
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem", marginBottom: "1.5rem" }}>
-                {staffMembers.map((st) => (
-                  <div key={st.id} style={{ padding: "0.85rem", border: "1px solid #E2E8F0", borderRadius: "8px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                      <strong>{st.fullName}</strong>
-                      <span className="status-badge badge-blue">{st.role}</span>
-                    </div>
-                    <div style={{ fontSize: "0.82rem", color: "#5A687D", marginTop: "0.2rem", marginBottom: "0.6rem" }}>
-                      {st.email} • Focus: {st.specialty}
-                    </div>
-                    {st.role !== "Super Admin" && (
-                      <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-                        <input
-                          type="text"
-                          className="form-input"
-                          style={{ padding: "0.38rem 0.65rem", fontSize: "0.82rem" }}
-                          placeholder="Set / reset login password..."
-                          value={st.tempPassword || ""}
-                          onChange={(e) => {
-                            const updated = staffMembers.map((m) =>
-                              m.id === st.id ? { ...m, tempPassword: e.target.value } : m
-                            );
-                            setStaffMembers(updated);
-                            localStorage.setItem("ashcombe_staff", JSON.stringify(updated));
-                          }}
-                        />
-                        <span style={{ fontSize: "0.75rem", color: "#15803D", fontWeight: 600, whiteSpace: "nowrap" }}>
-                          ✓ Auto-saved
+              <h2 className="card-title">Staff Accounts &amp; Access Control</h2>
+              <p className="card-text">
+                Create staff/consultant accounts, revoke or restore staff access immediately, or remove accounts.
+              </p>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: "0.85rem", marginBottom: "1.5rem" }}>
+                {staffMembers.map((st) => {
+                  const isRevoked = st.active === false || st.revoked;
+                  return (
+                    <div
+                      key={st.id}
+                      style={{
+                        padding: "0.95rem",
+                        border: "1px solid #E2E8F0",
+                        borderRadius: "10px",
+                        background: isRevoked ? "#FEF2F2" : "#FFFFFF"
+                      }}
+                    >
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                        <div>
+                          <strong>{st.fullName}</strong>
+                          <span className="status-badge badge-blue" style={{ marginLeft: "0.5rem" }}>{st.role}</span>
+                        </div>
+                        <span className={`status-badge ${isRevoked ? "badge-red" : "badge-green"}`}>
+                          {isRevoked ? "Access Revoked" : "Active Access"}
                         </span>
                       </div>
-                    )}
-                  </div>
-                ))}
+
+                      <div style={{ fontSize: "0.82rem", color: "#5A687D", marginTop: "0.3rem" }}>
+                        Email: <strong>{st.email}</strong> • Specialty: {st.specialty}
+                      </div>
+
+                      {st.role !== "Super Admin" && (
+                        <>
+                          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", marginTop: "0.65rem" }}>
+                            <input
+                              type="text"
+                              className="form-input"
+                              style={{ padding: "0.38rem 0.65rem", fontSize: "0.82rem" }}
+                              placeholder="Set / update login password..."
+                              value={st.tempPassword || ""}
+                              onChange={(e) => {
+                                const updated = staffMembers.map((m) =>
+                                  m.id === st.id ? { ...m, tempPassword: e.target.value } : m
+                                );
+                                setStaffMembers(updated);
+                                localStorage.setItem("ashcombe_staff", JSON.stringify(updated));
+                              }}
+                            />
+                            <span style={{ fontSize: "0.75rem", color: "#15803D", fontWeight: 600, whiteSpace: "nowrap" }}>
+                              ✓ Saved
+                            </span>
+                          </div>
+
+                          <div style={{ display: "flex", gap: "0.5rem", marginTop: "0.65rem" }}>
+                            <button
+                              type="button"
+                              className="btn-outline btn-sm"
+                              style={{
+                                color: isRevoked ? "#15803D" : "#B91C1C",
+                                borderColor: isRevoked ? "#86EFAC" : "#FCA5A5"
+                              }}
+                              onClick={() => handleToggleStaffAccess(st.id)}
+                            >
+                              {isRevoked ? "Restore Staff Access" : "Revoke Staff Access"}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-outline btn-sm"
+                              onClick={() => handleRemoveStaffAccount(st.id)}
+                            >
+                              Delete Staff
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
-              <h4 style={{ marginBottom: "0.5rem" }}>Role Permission Matrix</h4>
+              <h4 style={{ marginBottom: "0.5rem" }}>Role Permission Summary</h4>
               <ul style={{ fontSize: "0.83rem", color: "#5A687D", paddingLeft: "1.1rem" }}>
                 {STAFF_ROLES.map((r) => (
                   <li key={r.role} style={{ marginBottom: "0.35rem" }}>
@@ -3182,8 +3240,10 @@ function AdminDashboard() {
             </div>
 
             <div className="card">
-              <h3 className="card-title">Onboard Sub-Admin or Consultant</h3>
-              <p className="card-text">Create an authorized staff account and assign an operational role.</p>
+              <h3 className="card-title">Create Sub-Admin or Consultant Account</h3>
+              <p className="card-text">
+                Accounts created here can sign in immediately on <code>/admin-login</code> using the work email and password below.
+              </p>
               <form onSubmit={handleOnboardStaff}>
                 <div className="form-group">
                   <label className="form-label">Staff / Consultant Full Name *</label>
@@ -3201,6 +3261,7 @@ function AdminDashboard() {
                     type="email"
                     required
                     className="form-input"
+                    placeholder="consultant@ashcombe.ng"
                     value={newStaffForm.email}
                     onChange={(e) => setNewStaffForm({ ...newStaffForm, email: e.target.value })}
                   />
@@ -3227,7 +3288,7 @@ function AdminDashboard() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Temporary Login Password *</label>
+                  <label className="form-label">Login Password *</label>
                   <input
                     type="text"
                     required
@@ -3239,30 +3300,244 @@ function AdminDashboard() {
                   />
                 </div>
                 <button type="submit" className="btn-primary" style={{ width: "100%" }}>
-                  Create Sub-Admin / Staff Account
+                  Create Staff Account
                 </button>
               </form>
             </div>
           </div>
         )}
 
-        {(activeTab === "Notifications" ||
-          (isSuperAdmin && (activeTab === "Reports & Analytics" || activeTab === "Settings"))) && (
-          <div className="card">
-            <h2 className="card-title">{activeTab}</h2>
-            <p className="card-text">
-              {activeTab === "Notifications" && `You have ${enquiries.length} contact enquiry message(s) and ${activities.length} logged system events.`}
-              {activeTab === "Reports & Analytics" && isSuperAdmin && `Total Requests: ${requests.length} • Completed: ${completedJobsCount} • Recorded Revenue: ₦${totalRevenue.toLocaleString()}`}
-              {activeTab === "Settings" && isSuperAdmin && "Platform Time Zone: Africa/Lagos (WAT) • NDPA Data Privacy Guardrails: Enabled • Private Admin Portal Route: /admin-login"}
-            </p>
-            {activeTab === "Notifications" && enquiries.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-                {enquiries.map((enq) => (
-                  <div key={enq.id} style={{ padding: "0.85rem", border: "1px solid #E2E8F0", borderRadius: "8px" }}>
-                    <strong>{enq.name}</strong> ({enq.email}) — <span style={{ fontSize: "0.8rem" }}>{enq.createdAt}</span>
-                    <p style={{ marginTop: "0.3rem", fontSize: "0.9rem" }}>{enq.message}</p>
-                  </div>
-                ))}
+        {activeTab === "Clients & Enquiries" && (
+          <div>
+            <div className="card" style={{ marginBottom: "1.5rem" }}>
+              <h2 className="card-title">Client Directory &amp; Access Control</h2>
+              <p className="card-text">
+                View clients, their linked entities, and revoke or restore client access when needed.
+              </p>
+              {uniqueClientEmails.length === 0 ? (
+                <p className="card-text">No client profiles recorded yet.</p>
+              ) : (
+                <div className="data-table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Client Name</th>
+                        <th>Email &amp; Phone</th>
+                        <th>Linked Businesses</th>
+                        <th>Portal Access</th>
+                        {isSuperAdmin && <th>Action</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {uniqueClientEmails.map((email) => {
+                        const req = requests.find((r) => (r.email || "").toLowerCase() === email);
+                        const clientBiz = businesses.filter((b) => (b.ownerEmail || "").toLowerCase() === email);
+                        const isRevoked = revokedClients.includes(email);
+                        return (
+                          <tr key={email}>
+                            <td><strong>{req?.applicantName || "Registered Client"}</strong></td>
+                            <td>{email}<br /><span style={{ color: "#5A687D" }}>{req?.phone || "—"}</span></td>
+                            <td>{clientBiz.map((b) => b.name).join(", ") || req?.existingBusiness || "—"}</td>
+                            <td>
+                              <span className={`status-badge ${isRevoked ? "badge-red" : "badge-green"}`}>
+                                {isRevoked ? "Revoked" : "Active"}
+                              </span>
+                            </td>
+                            {isSuperAdmin && (
+                              <td>
+                                <button
+                                  type="button"
+                                  className="btn-outline btn-sm"
+                                  style={{
+                                    color: isRevoked ? "#15803D" : "#B91C1C",
+                                    borderColor: isRevoked ? "#86EFAC" : "#FCA5A5"
+                                  }}
+                                  onClick={() => handleToggleClientAccess(email)}
+                                >
+                                  {isRevoked ? "Restore Access" : "Revoke Access"}
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="card">
+              <h3 className="card-title">Contact Enquiries Inbox ({enquiries.length})</h3>
+              {enquiries.length === 0 ? (
+                <p className="card-text" style={{ marginBottom: 0 }}>No contact enquiry messages yet.</p>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+                  {enquiries.map((enq) => (
+                    <div key={enq.id} style={{ padding: "0.85rem", border: "1px solid #E2E8F0", borderRadius: "8px" }}>
+                      <strong>{enq.name}</strong> ({enq.email}) — <span style={{ fontSize: "0.8rem" }}>{enq.createdAt}</span>
+                      <p style={{ marginTop: "0.3rem", fontSize: "0.9rem", marginBottom: 0 }}>{enq.message}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {activeTab === "Services & Pricing" && !isSupportOfficer && (
+          <div>
+            <div className="card" style={{ marginBottom: "1.5rem" }}>
+              <h2 className="card-title">
+                {isSuperAdmin ? "Service Catalogue & Dynamic Price Editor" : "Service Catalogue (Read-Only)"}
+              </h2>
+              <p className="card-text">
+                {isSuperAdmin
+                  ? "Update service prices, toggle Active/Inactive status, or add new services."
+                  : "View current QCS service fees and timelines."}
+              </p>
+              <div className="data-table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Service Name</th>
+                      <th>Category</th>
+                      <th>Price (₦)</th>
+                      <th>Est. Period</th>
+                      <th>Status</th>
+                      {isSuperAdmin && <th>Action</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {services.map((srv) => (
+                      <tr key={srv.slug}>
+                        <td><strong>{srv.title}</strong></td>
+                        <td>{srv.category || srv.stage}</td>
+                        <td>
+                          {isSuperAdmin ? (
+                            <input
+                              type="number"
+                              className="form-input"
+                              style={{ width: "130px", padding: "0.4rem" }}
+                              value={srv.price || 0}
+                              onChange={(e) => handleUpdateServicePrice(srv.slug, e.target.value)}
+                            />
+                          ) : (
+                            <strong>₦{Number(srv.price || 0).toLocaleString()}</strong>
+                          )}
+                        </td>
+                        <td>{srv.estimatedPeriod || "3–7 Days"}</td>
+                        <td>
+                          <span className={`status-badge ${srv.active !== false ? "badge-green" : "badge-red"}`}>
+                            {srv.active !== false ? "Active" : "Inactive"}
+                          </span>
+                        </td>
+                        {isSuperAdmin && (
+                          <td>
+                            <button
+                              type="button"
+                              className="btn-outline btn-sm"
+                              onClick={() => handleToggleServiceActive(srv.slug)}
+                            >
+                              {srv.active !== false ? "Deactivate" : "Activate"}
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {isSuperAdmin && (
+              <div className="grid-2" style={{ alignItems: "start" }}>
+                <div className="card">
+                  <h3 className="card-title">Add New Corporate / Regulatory Service</h3>
+                  <form onSubmit={handleCreateService}>
+                    <div className="form-group">
+                      <label className="form-label">Service Name *</label>
+                      <input
+                        type="text"
+                        required
+                        className="form-input"
+                        value={newServiceForm.title}
+                        onChange={(e) => setNewServiceForm({ ...newServiceForm, title: e.target.value })}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Category *</label>
+                      <select
+                        className="form-select"
+                        value={newServiceForm.category}
+                        onChange={(e) => setNewServiceForm({ ...newServiceForm, category: e.target.value })}
+                      >
+                        {SERVICE_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>{cat}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid-2">
+                      <div className="form-group">
+                        <label className="form-label">Price (₦) *</label>
+                        <input
+                          type="number"
+                          required
+                          className="form-input"
+                          value={newServiceForm.price}
+                          onChange={(e) => setNewServiceForm({ ...newServiceForm, price: e.target.value })}
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Est. Processing Period</label>
+                        <input
+                          type="text"
+                          className="form-input"
+                          value={newServiceForm.estimatedPeriod}
+                          onChange={(e) => setNewServiceForm({ ...newServiceForm, estimatedPeriod: e.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Service Description *</label>
+                      <textarea
+                        rows={2}
+                        required
+                        className="form-textarea"
+                        value={newServiceForm.summary}
+                        onChange={(e) => setNewServiceForm({ ...newServiceForm, summary: e.target.value })}
+                      />
+                    </div>
+                    <button type="submit" className="btn-primary" style={{ width: "100%" }}>
+                      Publish Service to Catalogue
+                    </button>
+                  </form>
+                </div>
+
+                <div className="card">
+                  <h3 className="card-title">Record Client Payment (Total: ₦{totalRevenue.toLocaleString()})</h3>
+                  <form onSubmit={handleRecordPayment}>
+                    <div className="form-group">
+                      <label className="form-label">Client Name *</label>
+                      <input type="text" required className="form-input" value={newPaymentForm.clientName} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, clientName: e.target.value })} />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">Service / Filing Title *</label>
+                      <input type="text" required className="form-input" value={newPaymentForm.serviceTitle} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, serviceTitle: e.target.value })} />
+                    </div>
+                    <div className="grid-2">
+                      <div className="form-group">
+                        <label className="form-label">Amount Paid (₦) *</label>
+                        <input type="number" required className="form-input" value={newPaymentForm.amount} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, amount: e.target.value })} />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Payment Reference</label>
+                        <input type="text" className="form-input" placeholder="PSK-..." value={newPaymentForm.reference} onChange={(e) => setNewPaymentForm({ ...newPaymentForm, reference: e.target.value })} />
+                      </div>
+                    </div>
+                    <button type="submit" className="btn-primary" style={{ width: "100%" }}>Record Payment</button>
+                  </form>
+                </div>
               </div>
             )}
           </div>
@@ -3277,11 +3552,13 @@ function AppShell() {
   const location = useLocation();
   const path = location.pathname;
 
-  // Hide public marketing Navbar inside Admin Command Centre & Admin Login
+  // Hide public marketing Navbar inside Admin/Consultant Command Centre & Private Login
   const hideNavbar =
-    path.startsWith("/admin-dashboard") || path.startsWith("/admin-login");
+    path.startsWith("/admin-dashboard") ||
+    path.startsWith("/consultant-dashboard") ||
+    path.startsWith("/admin-login");
 
-  // Show marketing Footer ONLY on Home (/) and About (/about) — hidden on FAQ, Contact, Pricing, How It Works, Services, Auth, and Dashboards
+  // Show marketing Footer ONLY on Home (/) and About (/about)
   const showFooter = path === "/" || path === "/about";
 
   return (
@@ -3304,6 +3581,7 @@ function AppShell() {
           <Route path="/register" element={<Register />} />
           <Route path="/admin-login" element={<AdminLogin />} />
           <Route path="/client-dashboard" element={<ClientDashboard />} />
+          <Route path="/consultant-dashboard" element={<AdminDashboard />} />
           <Route path="/admin-dashboard" element={<AdminDashboard />} />
           <Route path="*" element={<HomePage />} />
         </Routes>
